@@ -6,7 +6,7 @@ const router = Router()
 router.use(requireAuth)
 
 const profileColumns = `u.id, u.username, p.full_name, p.display_name, p.avatar_url, p.bio,
-  COALESCE(p.display_name, p.full_name, u.username, 'Player') AS player_name,
+  COALESCE(p.full_name, p.display_name, u.username, 'Player') AS player_name,
   COALESCE(p.profile_visibility, 'private') AS profile_visibility,
   (u.last_seen_at > NOW() - INTERVAL '90 seconds') AS online`
 
@@ -15,6 +15,53 @@ router.post('/presence', async (req, res, next) => {
     await pool.query('UPDATE users SET last_seen_at = NOW() WHERE id = $1 AND is_active = TRUE', [req.user.id])
     res.json({ ok: true })
   } catch (error) { next(error) }
+})
+
+router.get('/notifications', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT id::text, kind, title, body, created_at, payload, FALSE AS message_alert FROM notifications
+        WHERE user_id=$1 AND read_at IS NULL
+      UNION ALL
+      SELECT ('message:' || m.id)::text, 'message', 'New message',
+        COALESCE(p.full_name,u.username,'Friend') || ': ' || LEFT(m.body,120), m.created_at,
+        jsonb_build_object('friendId',u.id), TRUE AS message_alert
+        FROM chat_messages m JOIN users u ON u.id=m.sender_id
+        LEFT JOIN player_profiles p ON p.user_id=u.id
+        WHERE m.recipient_id=$1 AND m.read_at IS NULL
+      ORDER BY created_at DESC LIMIT 30`, [req.user.id])
+    const { rows: arrivals } = await pool.query(`SELECT g.slug, g.title, g.created_at FROM games g
+      WHERE g.is_published=TRUE AND g.created_at > NOW() - INTERVAL '14 days'
+        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id=$1 AND n.kind='game_arrival' AND n.payload->>'slug'=g.slug AND n.read_at IS NOT NULL)
+      ORDER BY g.created_at DESC LIMIT 5`, [req.user.id])
+    const notifications=[...rows,...arrivals.map((game)=>({id:`game:${game.slug}`,kind:'game_arrival',title:'New game arrival',body:`${game.title} just joined the arcade.`,created_at:game.created_at,payload:{slug:game.slug},message_alert:false}))]
+    notifications.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))
+    res.json({notifications:notifications.slice(0,30),unread:notifications.length})
+  } catch(error){next(error)}
+})
+
+router.post('/notifications/read', async (req,res,next)=>{
+  const ids=Array.isArray(req.body.ids)?req.body.ids.map(String).slice(0,40):[]
+  try{
+    for(const id of ids){
+      if(id.startsWith('message:')) await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE id=$1 AND recipient_id=$2',[id.slice(8),req.user.id])
+      else if(id.startsWith('game:')) await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
+        VALUES($1,'game_arrival','New game arrival','',jsonb_build_object('slug',$2),NOW()) ON CONFLICT DO NOTHING`,[req.user.id,id.slice(5)])
+      else if(/^\d+$/.test(id)) await pool.query('UPDATE notifications SET read_at=NOW() WHERE id=$1 AND user_id=$2',[id,req.user.id])
+    }
+    res.json({read:true})
+  }catch(error){next(error)}
+})
+
+router.post('/suggestions',async(req,res,next)=>{
+  const title=String(req.body.title||'').trim().slice(0,100)
+  const description=String(req.body.description||'').trim().slice(0,3000)
+  if(title.length<3||description.length<20)return res.status(400).json({message:'Give your game a title and describe how it should play (at least 20 characters).'})
+  try{
+    const message=`Game idea: ${title}\n\n${description}`
+    await pool.query("INSERT INTO feedback(user_id,kind,message) VALUES($1,'idea',$2)",[req.user.id,message])
+    res.status(201).json({submitted:true})
+  }catch(error){next(error)}
 })
 
 router.get('/profile', async (req, res, next) => {
@@ -92,7 +139,8 @@ router.post('/friends/:userId/request', async (req, res, next) => {
       VALUES ($1, $2, 'pending') ON CONFLICT (requester_id, addressee_id) DO NOTHING RETURNING id`, [req.user.id, userId])
     if (!rows[0]) return res.status(409).json({ message: 'A request is already waiting.' })
     await pool.query(`INSERT INTO notifications (user_id, kind, title, body, payload)
-      VALUES ($1, 'friend_request', 'New friend request', $2, $3::jsonb)`, [userId, `${req.user.username} sent you a friend request.`, JSON.stringify({ userId: req.user.id })])
+      SELECT $1, 'friend_request', 'New friend request', COALESCE(p.full_name,u.username,'A player') || ' sent you a friend request.', $3::jsonb
+      FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$2`, [userId, req.user.id, JSON.stringify({ userId: req.user.id })])
     res.status(201).json({ status: 'pending' })
   } catch (error) { next(error) }
 })
@@ -102,6 +150,9 @@ router.post('/friends/requests/:userId/accept', async (req, res, next) => {
     const { rows } = await pool.query(`UPDATE friendships SET status = 'accepted', updated_at = NOW()
       WHERE requester_id = $1 AND addressee_id = $2 AND status = 'pending' RETURNING id`, [req.params.userId, req.user.id])
     if (!rows[0]) return res.status(404).json({ message: 'That request is no longer pending.' })
+    await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload)
+      SELECT $1,'friend_request_accepted','Friend request accepted',COALESCE(p.full_name,u.username,'A player') || ' accepted your friend request.',jsonb_build_object('userId',$2)
+      FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$2`, [req.params.userId,req.user.id])
     res.json({ status: 'accepted' })
   } catch (error) { next(error) }
 })
@@ -123,8 +174,8 @@ router.delete('/friends/:userId', async (req, res, next) => {
 router.get('/challenges', async (req, res, next) => {
   try {
     const { rows } = await pool.query(`SELECT c.id, c.game_slug, c.status, c.session_id, c.created_at,
-      c.challenger_id, c.challenged_id, COALESCE(pa.display_name,pa.full_name,a.username,'Player') AS challenger,
-      COALESCE(pb.display_name,pb.full_name,b.username,'Player') AS challenged
+      c.challenger_id, c.challenged_id, COALESCE(pa.full_name,pa.display_name,a.username,'Player') AS challenger,
+      COALESCE(pb.full_name,pb.display_name,b.username,'Player') AS challenged
       FROM game_challenges c JOIN users a ON a.id = c.challenger_id JOIN users b ON b.id = c.challenged_id
       LEFT JOIN player_profiles pa ON pa.user_id=a.id LEFT JOIN player_profiles pb ON pb.user_id=b.id
       WHERE (c.challenger_id = $1 OR c.challenged_id = $1) AND c.created_at > NOW() - INTERVAL '30 days'
@@ -146,7 +197,8 @@ router.post('/challenges', async (req, res, next) => {
     const { rows: challenge } = await pool.query(`INSERT INTO game_challenges (challenger_id, challenged_id, game_slug)
       VALUES ($1, $2, $3) RETURNING id, status, game_slug, created_at`, [req.user.id, friendId, gameSlug])
     await pool.query(`INSERT INTO notifications (user_id, kind, title, body, payload)
-      VALUES ($1, 'game_challenge', 'Game challenge', $2, $3::jsonb)`, [friendId, `${req.user.username || 'A friend'} challenged you to ${gameSlug}.`, JSON.stringify({ challengeId: challenge[0].id, gameSlug })])
+      SELECT $1, 'game_challenge', 'Game challenge', COALESCE(p.full_name,u.username,'A friend') || ' challenged you to ' || $2 || '.', $3::jsonb
+      FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$4`, [friendId, gameSlug, JSON.stringify({ challengeId: challenge[0].id, gameSlug }), req.user.id])
     res.status(201).json({ challenge: challenge[0] })
   } catch (error) { next(error) }
 })
@@ -173,6 +225,9 @@ router.post('/challenges/:id/respond', async (req, res, next) => {
     const sessionId = sessions[0].id
     await client.query(`INSERT INTO session_players (session_id, user_id, seat) VALUES ($1, $2, 1), ($1, $3, 2)`, [sessionId, challenge.challenger_id, challenge.challenged_id])
     await client.query(`UPDATE game_challenges SET status = 'accepted', session_id = $2, updated_at = NOW() WHERE id = $1`, [challenge.id, sessionId])
+    await client.query(`INSERT INTO notifications(user_id,kind,title,body,payload)
+      SELECT $1,'game_challenge_accepted','Challenge accepted',COALESCE(p.full_name,u.username,'Your friend') || ' accepted your challenge.',jsonb_build_object('challengeId',$2,'sessionId',$3,'gameSlug',$4)
+      FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$1`, [challenge.challenger_id,challenge.id,sessionId,challenge.game_slug])
     await client.query('COMMIT')
     res.json({ status: 'accepted', sessionId, gameSlug: challenge.game_slug })
   } catch (error) { await client.query('ROLLBACK').catch(() => {}); next(error) }
@@ -187,7 +242,10 @@ router.get('/sessions/:id', async (req, res, next) => {
       JOIN session_players sp ON sp.session_id = s.id AND sp.user_id = $2 AND sp.left_at IS NULL
       WHERE s.id = $1`, [req.params.id, req.user.id])
     if (!rows[0]) return res.status(404).json({ message: 'Game session not found.' })
-    res.json({ session: rows[0] })
+    const { rows: players } = await pool.query(`SELECT sp.seat,COALESCE(p.full_name,u.username,'Player') AS full_name
+      FROM session_players sp JOIN users u ON u.id=sp.user_id LEFT JOIN player_profiles p ON p.user_id=u.id
+      WHERE sp.session_id=$1 AND sp.left_at IS NULL ORDER BY sp.seat`,[req.params.id])
+    res.json({ session: { ...rows[0], players } })
   } catch (error) { next(error) }
 })
 
@@ -256,6 +314,7 @@ router.get('/chat', async (req, res, next) => {
       const { rows: allowed } = await pool.query(`SELECT 1 FROM friendships WHERE status = 'accepted' AND
         ((requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1))`, [req.user.id, withUser])
       if (!allowed.length) return res.status(403).json({ message: 'Direct chat is available between friends.' })
+      await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE sender_id=$1 AND recipient_id=$2 AND read_at IS NULL',[withUser,req.user.id])
       ;({ rows } = await pool.query(`SELECT m.id, m.body, m.created_at, m.sender_id, u.username AS sender
         FROM chat_messages m JOIN users u ON u.id = m.sender_id
         WHERE (m.sender_id = $1 AND m.recipient_id = $2) OR (m.sender_id = $2 AND m.recipient_id = $1)

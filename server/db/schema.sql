@@ -238,6 +238,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE INDEX IF NOT EXISTS chat_room_recent_idx ON chat_messages (room_slug, id DESC);
 CREATE INDEX IF NOT EXISTS chat_session_recent_idx ON chat_messages (session_id, id DESC);
 CREATE INDEX IF NOT EXISTS chat_direct_recent_idx ON chat_messages (sender_id, recipient_id, id DESC);
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
 
 -- Starter catalog.
 UPDATE games SET is_published = FALSE WHERE slug = 'pixel-racer';
@@ -277,3 +278,17 @@ INSERT INTO achievements (slug, name, description, icon, points, criteria) VALUE
   ('five-games', 'On a Roll', 'Play five games.', '↗', 25, '{"games_played":5}'),
   ('friendly-face', 'Friendly Face', 'Play a multiplayer game.', '☺', 15, '{"multiplayer_games":1}')
 ON CONFLICT (slug) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION notify_game_arrival() RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.is_published AND (TG_OP = 'INSERT' OR OLD.is_published = FALSE) THEN
+    INSERT INTO notifications (user_id, kind, title, body, payload)
+    SELECT u.id, 'game_arrival', 'New game arrival', NEW.title || ' just joined the arcade.', jsonb_build_object('slug', NEW.slug)
+    FROM users u;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS games_notify_arrival ON games;
+CREATE TRIGGER games_notify_arrival AFTER INSERT OR UPDATE OF is_published ON games
+  FOR EACH ROW EXECUTE FUNCTION notify_game_arrival();

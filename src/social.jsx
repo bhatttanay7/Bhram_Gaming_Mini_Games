@@ -66,7 +66,7 @@ export function FriendsPage({ user, games, confirmAction }) {
     setShowProfile(data.showProfile)
   }, showProfile ? 'Your profile is hidden from search.' : 'Your profile is visible to other players.')
 
-  const playerName = (player) => player.player_name || player.display_name || player.username || player.full_name || 'Player'
+  const playerName = (player) => player.full_name || player.player_name || player.display_name || player.username || 'Player'
   const sendRequest = (player) => run(() => socialRequest(`/friends/${player.id}/request`, { method: 'POST' }), `Friend request sent to ${playerName(player)}.`)
   const acceptRequest = (player) => run(() => socialRequest(`/friends/requests/${player.id}/accept`, { method: 'POST' }), `You and ${playerName(player)} are friends now.`)
   const removeFriend = async (player) => {
@@ -102,7 +102,7 @@ export function FriendsPage({ user, games, confirmAction }) {
 
 function PlayerRow({ player, action }) {
   const online = player.online === true || player.online === 't'
-  const name=player.player_name || player.display_name || player.username || player.full_name || 'Player'
+  const name=player.full_name || player.player_name || player.display_name || player.username || 'Player'
   return <div className="social-player-row"><div className="social-avatar">{player.avatar_url ? <img src={player.avatar_url} alt=""/> : name.slice(0,1).toUpperCase()}</div><div className="social-player-copy"><b>{name}</b><small><i className={online?'presence-online':'presence-offline'}/>{online?'Online now':'Offline'}</small></div>{action}</div>
 }
 
