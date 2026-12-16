@@ -9,7 +9,8 @@
     "dev:client": "vite --configLoader runner",
     "build": "vite build --configLoader runner",
     "start": "node server/index.js",
-    "db:init": "node server/db/init.js"
+    "db:init": "node server/db/init.js",
+    "admin:provision": "node server/db/provision-admin.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

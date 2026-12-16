@@ -17,6 +17,7 @@ import { gameSwal, gameToast } from './gameNotifications.js'
 import { GameModeCards } from './GameModeCards.jsx'
 import { MathSprint, PenaltyShootout } from './extraGames.jsx'
 import { OnlineMatch } from './OnlineMatch.jsx'
+import { GameReviews } from './GameReviews.jsx'
 import './word-duel.css'
 
 const ticLines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
@@ -72,6 +73,7 @@ export function GameRoom({ games, user }) {
           ? <OnlineMatch slug={slug} sessionId={searchParams.get('session')} user={user}/>
           : <>{slug === 'neon-tic-tac-toe' && <TicTacToe/>}{slug === 'word-sprint' && <WordDuel user={user} />}{slug === 'memory-match' && <MemoryMatch/>}{slug === 'connect-four' && <ConnectFour/>}{slug === 'rock-paper-scissors' && <RockPaperScissors/>}{slug === 'dots-and-boxes' && <DotsAndBoxes/>}{slug === 'sea-battle' && <SeaBattle/>}{slug === 'racing-duel' && <RacingDuel/>}{slug === 'take-away' && <TakeAway/>}{slug === 'five-lines' && <FiveLines/>}{slug === 'math-sprint' && <MathSprint/>}{slug === 'penalty-shootout' && <PenaltyShootout/>}</>}
         {user ? <ChatBox room={slug} sessionId={searchParams.get('session')} label={`${game.title} chat`} /> : <p className="game-chat-login"><Link to="/login">Sign in</Link> to chat with players in this game.</p>}
+        {user && <GameReviews slug={slug} title={game.title}/>}
       </section><p className="game-room-note">A LITTLE BREAK, MADE FOR YOU <span>?</span></p>
     </main>
   </GameSettingsProvider>

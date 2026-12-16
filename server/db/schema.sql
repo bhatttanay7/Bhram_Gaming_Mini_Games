@@ -11,12 +11,14 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(255) UNIQUE,
   mobile VARCHAR(20),
   password_hash TEXT NOT NULL,
+  is_admin BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT users_contact_identifier_check CHECK (username IS NOT NULL OR email IS NOT NULL OR mobile IS NOT NULL)
 );
 ALTER TABLE users ALTER COLUMN username DROP NOT NULL;
 ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile VARCHAR(20);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
 DO $user_identifier_constraint$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_contact_identifier_check') THEN
@@ -168,6 +170,20 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS feedback_status_created_idx ON feedback (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS game_suggestions (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title VARCHAR(100) NOT NULL,
+  description TEXT NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','reviewing','approved','rejected','converted')),
+  admin_notes TEXT NOT NULL DEFAULT '',
+  created_game_slug VARCHAR(50),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS game_suggestions_admin_idx ON game_suggestions(status,created_at DESC);
+CREATE INDEX IF NOT EXISTS game_suggestions_user_idx ON game_suggestions(user_id,created_at DESC);
 
 CREATE TABLE IF NOT EXISTS user_settings (
   user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

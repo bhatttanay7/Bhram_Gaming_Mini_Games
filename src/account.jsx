@@ -1,6 +1,12 @@
 ﻿import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import './account.css'
+import './password-field.css'
+
+function PasswordField(props){
+  const [visible,setVisible]=useState(false)
+  return <span className="password-field"><input {...props} type={visible?'text':'password'}/><button type="button" className="password-toggle" aria-label={visible?'Hide password':'Show password'} aria-pressed={visible} onClick={()=>setVisible(value=>!value)}><svg viewBox="0 0 24 24" aria-hidden="true">{visible?<><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A11 11 0 0 1 12 5c5.5 0 9 7 9 7a15 15 0 0 1-3.1 3.8M6.2 6.2C3.9 7.8 3 12 3 12s3.5 7 9 7c1.2 0 2.3-.3 3.3-.8"/></>:<><path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><circle cx="12" cy="12" r="2.5"/></>}</svg></button></span>
+}
 
 async function readProfilePicture(file) {
   if (!file || !file.type.startsWith('image/')) throw new Error('Choose an image file for your profile picture.')
@@ -65,11 +71,11 @@ export function AuthPage({ mode, onAuth, notify }) {
         <label>Mobile number <span className="optional-label">Optional</span><input autoComplete="tel" name="mobile" type="tel" value={form.mobile} onChange={update} placeholder="+1 555 012 3456"/></label>
         <p className="account-field-hint">Add at least one username, email, or mobile number.</p>
         <label>Date of birth<input autoComplete="bday" name="dateOfBirth" type="date" value={form.dateOfBirth} onChange={update} max={new Date().toISOString().slice(0,10)} required/></label>
-        <label>Password<input autoComplete="new-password" name="password" type="password" value={form.password} onChange={update} placeholder="At least 8 characters" minLength="8" maxLength="128" required/></label>
-        <label>Confirm password<input autoComplete="new-password" name="confirmPassword" type="password" value={form.confirmPassword} onChange={update} placeholder="Enter your password again" minLength="8" maxLength="128" required/></label>
+        <label>Password<PasswordField autoComplete="new-password" name="password" value={form.password} onChange={update} placeholder="At least 8 characters" minLength="8" maxLength="128" required/></label>
+        <label>Confirm password<PasswordField autoComplete="new-password" name="confirmPassword" value={form.confirmPassword} onChange={update} placeholder="Enter your password again" minLength="8" maxLength="128" required/></label>
       </> : <>
         <label>Username / Email / Mobile number<input autoComplete="username" name="identity" value={form.identity || ''} onChange={update} placeholder="Enter any sign-in detail" required/></label>
-        <label>Password<input autoComplete="current-password" name="password" type="password" value={form.password} onChange={update} placeholder="Your password" required/></label>
+        <label>Password<PasswordField autoComplete="current-password" name="password" value={form.password} onChange={update} placeholder="Your password" required/></label>
       </>}
       <button className="button button-dark auth-submit" disabled={loading}>{loading ? <><span className="spinner"/> One sec…</> : <>{register ? 'Create account' : 'Log in'} <span>↗</span></>}</button>
     </form>
@@ -123,6 +129,6 @@ export function MePage({ user: initialUser, onUserUpdate, confirmAction, notify 
       <form className="account-form me-edit-form" onSubmit={saveProfile}><label>Profile picture<input type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePicture}/></label><label>Username<input autoComplete="username" value={username} onChange={(event)=>setUsername(event.target.value)} minLength="3" maxLength="24" placeholder="Optional username"/></label><button className="game-action" disabled={savingProfile}>{savingProfile?'Saving…':'Save profile'}</button></form>
       <div className="me-details">{detail('Full name',user.full_name)}{detail('Username',user.username)}{detail('Email',user.email)}{detail('Mobile number',user.mobile)}{detail('Date of birth',user.date_of_birth?.slice(0,10))}</div>
     </section>
-    <section className="me-card panel-card"><div className="me-card-title"><span className="eyebrow dark-eyebrow">ACCOUNT SECURITY</span><h2>Change password</h2></div><form className="account-form me-password-form" onSubmit={changePassword}><label>Current password<input type="password" autoComplete="current-password" value={currentPassword} onChange={(event)=>setCurrentPassword(event.target.value)} required/></label><label>New password<input type="password" autoComplete="new-password" value={newPassword} onChange={(event)=>setNewPassword(event.target.value)} minLength="8" maxLength="128" required/></label><label>Confirm new password<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event)=>setConfirmPassword(event.target.value)} minLength="8" maxLength="128" required/></label><button className="game-action" disabled={savingPassword}>{savingPassword?'Changing…':'Change password'}</button></form></section>
+    <section className="me-card panel-card"><div className="me-card-title"><span className="eyebrow dark-eyebrow">ACCOUNT SECURITY</span><h2>Change password</h2></div><form className="account-form me-password-form" onSubmit={changePassword}><label>Current password<PasswordField autoComplete="current-password" value={currentPassword} onChange={(event)=>setCurrentPassword(event.target.value)} required/></label><label>New password<PasswordField autoComplete="new-password" value={newPassword} onChange={(event)=>setNewPassword(event.target.value)} minLength="8" maxLength="128" required/></label><label>Confirm new password<PasswordField autoComplete="new-password" value={confirmPassword} onChange={(event)=>setConfirmPassword(event.target.value)} minLength="8" maxLength="128" required/></label><button className="game-action" disabled={savingPassword}>{savingPassword?'Changing…':'Change password'}</button></form></section>
   </main>
 }

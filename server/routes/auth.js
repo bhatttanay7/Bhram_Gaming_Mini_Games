@@ -17,8 +17,9 @@ const publicUser = (row) => ({
   avatar_url: row.avatar_url,
   date_of_birth: row.date_of_birth,
   created_at: row.created_at,
+  is_admin: row.is_admin === true,
 })
-const userQuery = `SELECT u.id, u.username, u.email, u.mobile, u.created_at,
+const userQuery = `SELECT u.id, u.username, u.email, u.mobile, u.created_at, u.is_admin,
   p.full_name, p.avatar_url, p.date_of_birth
   FROM users u LEFT JOIN player_profiles p ON p.user_id = u.id WHERE u.id = $1`
 
@@ -78,7 +79,7 @@ router.post('/login', async (req, res, next) => {
   const mobile = normalizeMobile(identity)
   const password = String(req.body.password || '')
   try {
-    const { rows } = await pool.query(`SELECT u.id, u.username, u.email, u.mobile, u.password_hash, u.created_at,
+    const { rows } = await pool.query(`SELECT u.id, u.username, u.email, u.mobile, u.password_hash, u.created_at, u.is_admin,
       p.full_name, p.avatar_url, p.date_of_birth
       FROM users u LEFT JOIN player_profiles p ON p.user_id = u.id
       WHERE LOWER(COALESCE(u.username, '')) = LOWER($1)

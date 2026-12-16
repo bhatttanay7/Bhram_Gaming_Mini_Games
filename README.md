@@ -59,6 +59,10 @@ Set `NODE_ENV=production`, configure the same environment variables, build the f
 
 The deployed service must have network access to Neon. Keep `DATABASE_URL` and `JWT_SECRET` in Render's environment settings, never in GitHub. `.env.example` contains placeholders only; `.env*` files are ignored except that template.
 
+### Admin and feedback
+
+After the schema is initialized, provision an administrator with `ADMIN_EMAIL`, `ADMIN_PASSWORD` (8–128 characters), and optionally `ADMIN_FULL_NAME` set in the environment, then run `npm run admin:provision`. The script only stores a bcrypt password hash and enables the admin role for that email. Remove the temporary password environment variable afterward. The Admin tab separates pending ideas, approved ideas, converted ideas, and player reviews. Game suggestions and game ratings are stored separately. Admins can approve/reject ideas or mark them as converted; each status change notifies the author. New ideas generate an admin notification with the submitter's name/contact and full description.
+
 ## Structure
 
 ```text

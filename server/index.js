@@ -6,6 +6,7 @@ import path from 'node:path'
 import authRoutes from './routes/auth.js'
 import wordRoutes from './routes/words.js'
 import socialRoutes from './routes/social.js'
+import adminRoutes from './routes/admin.js'
 import pool from './db/pool.js'
 
 if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is required. Copy .env.example to .env and set it.')
@@ -20,6 +21,7 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/auth', authRoutes)
 app.use('/api/words', wordRoutes)
 app.use('/api/social', socialRoutes)
+app.use('/api/admin', adminRoutes)
 app.use('/api/*', (_req, res) => res.status(404).json({ message: 'API route not found.' }))
 
 if (process.env.NODE_ENV === 'production') {

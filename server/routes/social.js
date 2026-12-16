@@ -53,13 +53,59 @@ router.post('/notifications/read', async (req,res,next)=>{
   }catch(error){next(error)}
 })
 
+router.delete('/notifications/:id',async(req,res,next)=>{
+  const id=String(req.params.id)
+  try{
+    if(id.startsWith('message:')) await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE id=$1 AND recipient_id=$2',[id.slice(8),req.user.id])
+    else if(id.startsWith('game:')) await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
+      VALUES($1,'game_arrival','New game arrival','',jsonb_build_object('slug',$2),NOW()) ON CONFLICT DO NOTHING`,[req.user.id,id.slice(5)])
+    else if(/^\d+$/.test(id)) await pool.query('DELETE FROM notifications WHERE id=$1 AND user_id=$2',[id,req.user.id])
+    else return res.status(400).json({message:'Invalid notification.'})
+    res.json({deleted:true})
+  }catch(error){next(error)}
+})
+
+router.delete('/notifications',async(req,res,next)=>{
+  try{
+    await pool.query('DELETE FROM notifications WHERE user_id=$1',[req.user.id])
+    await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE recipient_id=$1 AND read_at IS NULL',[req.user.id])
+    res.json({cleared:true})
+  }catch(error){next(error)}
+})
+
 router.post('/suggestions',async(req,res,next)=>{
   const title=String(req.body.title||'').trim().slice(0,100)
   const description=String(req.body.description||'').trim().slice(0,3000)
   if(title.length<3||description.length<20)return res.status(400).json({message:'Give your game a title and describe how it should play (at least 20 characters).'})
   try{
-    const message=`Game idea: ${title}\n\n${description}`
-    await pool.query("INSERT INTO feedback(user_id,kind,message) VALUES($1,'idea',$2)",[req.user.id,message])
+    const {rows}=await pool.query('INSERT INTO game_suggestions(user_id,title,description) VALUES($1,$2,$3) RETURNING id',[req.user.id,title,description])
+    const {rows:proposerRows}=await pool.query(`SELECT COALESCE(p.full_name,u.username,'A player') AS full_name,u.email,u.mobile FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$1`,[req.user.id])
+    await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload)
+      SELECT id,'game_suggestion','New game suggestion',$1,jsonb_build_object('suggestionId',$2) FROM users WHERE is_admin=TRUE`,
+      [`${proposerRows[0].full_name} <${proposerRows[0].email||proposerRows[0].mobile||'no contact provided'}> suggested “${title}”.\n\n${description}`,rows[0].id])
+    await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload) VALUES($1,'suggestion_status','Suggestion under review',$2,jsonb_build_object('suggestionId',$3))`,
+      [req.user.id,'Your suggestion is under review right now. Wait for admin approval. If your idea is approved, an admin will contact you for further information.',rows[0].id])
+    res.status(201).json({submitted:true,id:rows[0].id})
+  }catch(error){next(error)}
+})
+
+router.get('/reviews',async(req,res,next)=>{
+  const slug=String(req.query.game||'').trim()
+  try{
+    const {rows}=await pool.query(`SELECT f.id,f.rating,f.message,f.created_at,COALESCE(p.full_name,u.username,'Player') AS author
+      FROM feedback f JOIN users u ON u.id=f.user_id LEFT JOIN player_profiles p ON p.user_id=u.id
+      JOIN games g ON g.id=f.game_id WHERE f.kind='rating' AND g.slug=$1 ORDER BY f.created_at DESC LIMIT 30`,[slug])
+    res.json({reviews:rows})
+  }catch(error){next(error)}
+})
+
+router.post('/reviews',async(req,res,next)=>{
+  const gameSlug=String(req.body.gameSlug||'').trim(),rating=Number(req.body.rating),message=String(req.body.message||'').trim().slice(0,2000)
+  if(!Number.isInteger(rating)||rating<1||rating>5||message.length<3)return res.status(400).json({message:'Choose a 1–5 star rating and write a short review.'})
+  try{
+    const {rows}=await pool.query('SELECT id FROM games WHERE slug=$1 AND is_published=TRUE',[gameSlug])
+    if(!rows[0])return res.status(404).json({message:'That game was not found.'})
+    await pool.query("INSERT INTO feedback(user_id,game_id,kind,rating,message) VALUES($1,$2,'rating',$3,$4)",[req.user.id,rows[0].id,rating,message])
     res.status(201).json({submitted:true})
   }catch(error){next(error)}
 })
