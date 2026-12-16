@@ -2,6 +2,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import './account.css'
 import './password-field.css'
+import './features/account/profile-upload.css'
 
 function PasswordField(props){
   const [visible,setVisible]=useState(false)

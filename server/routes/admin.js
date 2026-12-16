@@ -56,4 +56,13 @@ router.get('/reviews',async(req,res,next)=>{
   }catch(error){next(error)}
 })
 
+router.get('/website-reviews',async(req,res,next)=>{
+  try{
+    const {rows}=await pool.query(`SELECT f.id,f.rating,f.message,f.created_at,COALESCE(p.full_name,u.username,'Player') AS author,u.email
+      FROM feedback f LEFT JOIN users u ON u.id=f.user_id LEFT JOIN player_profiles p ON p.user_id=u.id
+      WHERE f.kind='rating' AND f.game_id IS NULL ORDER BY f.created_at DESC LIMIT 300`)
+    res.json({reviews:rows})
+  }catch(error){next(error)}
+})
+
 export default router

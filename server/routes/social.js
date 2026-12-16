@@ -18,25 +18,26 @@ router.post('/presence', async (req, res, next) => {
 })
 
 router.get('/notifications', async (req, res, next) => {
+  const includeRead = req.query.all === 'true'
   try {
     const { rows } = await pool.query(`
-      SELECT id::text, kind, title, body, created_at, payload, FALSE AS message_alert FROM notifications
-        WHERE user_id=$1 AND read_at IS NULL
+      SELECT id::text, kind, title, body, created_at, payload, read_at, FALSE AS message_alert FROM notifications
+        WHERE user_id=$1 AND ($2::boolean OR read_at IS NULL)
       UNION ALL
       SELECT ('message:' || m.id)::text, 'message', 'New message',
         COALESCE(p.full_name,u.username,'Friend') || ': ' || LEFT(m.body,120), m.created_at,
-        jsonb_build_object('friendId',u.id), TRUE AS message_alert
+        jsonb_build_object('friendId',u.id), m.read_at, TRUE AS message_alert
         FROM chat_messages m JOIN users u ON u.id=m.sender_id
         LEFT JOIN player_profiles p ON p.user_id=u.id
-        WHERE m.recipient_id=$1 AND m.read_at IS NULL
-      ORDER BY created_at DESC LIMIT 30`, [req.user.id])
+        WHERE m.recipient_id=$1 AND ($2::boolean OR m.read_at IS NULL)
+      ORDER BY created_at DESC LIMIT 100`, [req.user.id,includeRead])
     const { rows: arrivals } = await pool.query(`SELECT g.slug, g.title, g.created_at FROM games g
       WHERE g.is_published=TRUE AND g.created_at > NOW() - INTERVAL '14 days'
         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id=$1 AND n.kind='game_arrival' AND n.payload->>'slug'=g.slug AND n.read_at IS NOT NULL)
       ORDER BY g.created_at DESC LIMIT 5`, [req.user.id])
-    const notifications=[...rows,...arrivals.map((game)=>({id:`game:${game.slug}`,kind:'game_arrival',title:'New game arrival',body:`${game.title} just joined the arcade.`,created_at:game.created_at,payload:{slug:game.slug},message_alert:false}))]
+    const notifications=[...rows,...arrivals.map((game)=>({id:`game:${game.slug}`,kind:'game_arrival',title:'New game arrival',body:`${game.title} just joined the arcade.`,created_at:game.created_at,payload:{slug:game.slug},read_at:null,message_alert:false}))]
     notifications.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))
-    res.json({notifications:notifications.slice(0,30),unread:notifications.length})
+    res.json({notifications:notifications.slice(0,100),unread:notifications.filter(item=>!item.read_at).length})
   } catch(error){next(error)}
 })
 
@@ -106,6 +107,24 @@ router.post('/reviews',async(req,res,next)=>{
     const {rows}=await pool.query('SELECT id FROM games WHERE slug=$1 AND is_published=TRUE',[gameSlug])
     if(!rows[0])return res.status(404).json({message:'That game was not found.'})
     await pool.query("INSERT INTO feedback(user_id,game_id,kind,rating,message) VALUES($1,$2,'rating',$3,$4)",[req.user.id,rows[0].id,rating,message])
+    res.status(201).json({submitted:true})
+  }catch(error){next(error)}
+})
+
+router.get('/website-reviews',async(req,res,next)=>{
+  try{
+    const {rows}=await pool.query(`SELECT f.id,f.rating,f.message,f.created_at,COALESCE(p.full_name,u.username,'Player') AS author
+      FROM feedback f LEFT JOIN users u ON u.id=f.user_id LEFT JOIN player_profiles p ON p.user_id=u.id
+      WHERE f.kind='rating' AND f.game_id IS NULL ORDER BY f.created_at DESC LIMIT 100`)
+    res.json({reviews:rows})
+  }catch(error){next(error)}
+})
+
+router.post('/website-reviews',async(req,res,next)=>{
+  const rating=Number(req.body.rating),message=String(req.body.message||'').trim().slice(0,2000)
+  if(!Number.isInteger(rating)||rating<1||rating>5||message.length<3)return res.status(400).json({message:'Choose a 1–5 star rating and write a short website review.'})
+  try{
+    await pool.query("INSERT INTO feedback(user_id,game_id,kind,rating,message) VALUES($1,NULL,'rating',$2,$3)",[req.user.id,rating,message])
     res.status(201).json({submitted:true})
   }catch(error){next(error)}
 })
@@ -219,10 +238,11 @@ router.delete('/friends/:userId', async (req, res, next) => {
 
 router.get('/challenges', async (req, res, next) => {
   try {
-    const { rows } = await pool.query(`SELECT c.id, c.game_slug, c.status, c.session_id, c.created_at,
+    const { rows } = await pool.query(`SELECT c.id, c.game_slug, c.status, c.session_id, c.created_at, gs.status AS session_status,
       c.challenger_id, c.challenged_id, COALESCE(pa.full_name,pa.display_name,a.username,'Player') AS challenger,
       COALESCE(pb.full_name,pb.display_name,b.username,'Player') AS challenged
       FROM game_challenges c JOIN users a ON a.id = c.challenger_id JOIN users b ON b.id = c.challenged_id
+      LEFT JOIN game_sessions gs ON gs.id=c.session_id
       LEFT JOIN player_profiles pa ON pa.user_id=a.id LEFT JOIN player_profiles pb ON pb.user_id=b.id
       WHERE (c.challenger_id = $1 OR c.challenged_id = $1) AND c.created_at > NOW() - INTERVAL '30 days'
       ORDER BY c.created_at DESC LIMIT 40`, [req.user.id])

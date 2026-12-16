@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import './features/suggestions/suggestion-form.css'
 
 export function GameSuggestion(){
   const [title,setTitle]=useState(''),[description,setDescription]=useState(''),[state,setState]=useState({busy:false,error:'',success:''})
