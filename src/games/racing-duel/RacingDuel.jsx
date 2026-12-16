@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { useGameSettings } from './GameSettings.jsx'
-import { gameSwal } from './gameNotifications.js'
+import { useGameSettings } from '../../GameSettings.jsx'
+import { gameSwal } from '../../gameNotifications.js'
 import './racing-duel.css'
-import { GameModeCards } from './GameModeCards.jsx'
+import { GameModeCards } from '../../GameModeCards.jsx'
 
 const newObstacles = () => [[], []]
 const newPressed = () => [{ accelerate: false, brake: false }, { accelerate: false, brake: false }]

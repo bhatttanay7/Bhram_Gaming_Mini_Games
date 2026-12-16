@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useGameSettings } from './GameSettings.jsx'
-import { gameSwal, gameToast } from './gameNotifications.js'
+import { useGameSettings } from '../../GameSettings.jsx'
+import { gameSwal, gameToast } from '../../gameNotifications.js'
 import './word-duel.css'
-import { GameModeCards } from './GameModeCards.jsx'
+import { GameModeCards } from '../../GameModeCards.jsx'
 
 const DIFFICULTY_TARGET = { easy: 4, medium: 3, hard: 1, extreme: 1 }
 const lettersResult = (target, guess) => {
