@@ -1,55 +1,43 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { gameSwal, gameToast } from './gameNotifications.js'
 import './online-match.css'
+import './features/online-games/online-games.css'
 
-const freshMatch = (slug) => ({ board: Array(slug === 'connect-four' ? 42 : 9).fill(null), turn: 1, winner: null, revision: 0 })
+const names={'neon-tic-tac-toe':'Tic-Tac-Toe','connect-four':'Connect Four','word-sprint':'Word Duel','memory-match':'Memory Match','rock-paper-scissors':'Rock Paper Scissors','dots-and-boxes':'Dots & Boxes','sea-battle':'Sea Battle','racing-duel':'Racing Duel','take-away':'Take Away','five-lines':'Five Lines','math-sprint':'Math Sprint','penalty-shootout':'Penalty Shootout'}
+const rpsIcons={rock:'✊',paper:'✋',scissors:'✌'}
 
-export function OnlineMatch({ slug, sessionId, user }) {
-  const [room, setRoom] = useState(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const seat = Number(room?.seat)
-  const match = room?.session_data?.match || null
-  const nameFor = (number) => room?.players?.find((player) => Number(player.seat) === number)?.full_name || 'Opponent'
-  const myName = user?.full_name || nameFor(seat)
-  const auth = { Authorization: `Bearer ${localStorage.getItem('sq_token') || ''}` }
-  const refresh = useCallback(async () => {
-    const response = await fetch(`/api/social/sessions/${sessionId}`, { headers: auth })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(data.message || 'Could not join this game room.')
-    setRoom(data.session)
-  }, [sessionId])
-  useEffect(() => { refresh().catch((reason) => setError(reason.message)); const timer=setInterval(()=>refresh().catch(()=>{}),900); return()=>clearInterval(timer) }, [refresh])
-  useEffect(() => { if (match?.winner) gameSwal({ title: match.winner === seat ? `${myName} wins!` : `${nameFor(match.winner)} wins!`, text: 'The online match is complete.' }) }, [match?.winner, seat, myName])
-
-  const play = async (index) => {
-    if (!match || match.turn !== seat || match.winner || busy) return
-    setError('')
-    const board = [...match.board]
-    if (slug === 'connect-four') {
-      const col=index
-      for(let row=5;row>=0;row--){const pos=row*7+col;if(board[pos]===null){board[pos]=seat;break}}
-      if(board.every((value,i)=>value===match.board[i]))return
-    } else {
-      if(board[index]!==null)return
-      board[index]=seat
-    }
-    setBusy(true)
-    try {
-      const response=await fetch(`/api/social/sessions/${sessionId}/state`,{method:'PUT',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({revision:match.revision,board})})
-      const data=await response.json().catch(()=>({}))
-      if(!response.ok){if(data.match)setRoom((current)=>({...current,session_data:{...current.session_data,match:data.match}}));throw new Error(data.message||'Move could not be saved.')}
-      setRoom((current)=>({...current,status:data.status,session_data:{...current.session_data,match:data.match}}))
-      gameToast(`Player ${seat} made a move.`)
-    }catch(reason){setError(reason.message);refresh().catch(()=>{})}finally{setBusy(false)}
-  }
-  const winner = match?.winner
-  return <section className="online-match" aria-label="Online game"><div className="online-match-head"><div><span className="eyebrow dark-eyebrow">ONLINE FRIEND MATCH</span><h2>{slug==='connect-four'?'Connect Four':'Tic-Tac-Toe'}</h2></div><span className={`online-seat seat-${seat}`}>{myName} · {seat===1?'Blue':'Red'}</span></div>
-    {error&&<div className="online-error" role="alert"><span>{error}</span><button type="button" onClick={()=>setError('')} aria-label="Dismiss error">Dismiss</button></div>}
-    {!match?<p className="online-waiting">Connecting you to the shared board…</p>:<><p className="online-turn" aria-live="polite">{winner?`${nameFor(winner)} wins!`:room.status==='completed'?'The match is a draw.':match.turn===seat?`${myName}, your turn`: `Waiting for ${nameFor(match.turn)}…`}</p>
-      {slug==='neon-tic-tac-toe'?<div className="online-ttt-board">{match.board.map((mark,index)=><button key={index} className={mark?`online-mark-${mark}`:''} disabled={Boolean(mark)||match.turn!==seat||Boolean(winner)||room.status==='completed'||busy} onClick={()=>play(index)} aria-label={`Square ${index+1}${mark?`, Player ${mark}`:''}`}>{mark===1?'×':mark===2?'○':''}</button>)}</div>:<div className="online-connect-board">{Array.from({length:6},(_,row)=><div key={row}>{Array.from({length:7},(_,col)=>{const mark=match.board[row*7+col];return <button key={col} className={mark?`online-mark-${mark}`:''} disabled={match.turn!==seat||Boolean(winner)||room.status==='completed'||busy||Boolean(mark)} onClick={()=>play(col)} aria-label={`Column ${col+1}, row ${row+1}${mark?`, Player ${mark}`:''}`}>{mark?'●':''}</button>})}</div>)}</div>}
-      <div className="online-match-score"><span className="seat-1">{nameFor(1)} · Blue {seat===1?'(you)':''}</span><span className="seat-2">{nameFor(2)} · Red {seat===2?'(you)':''}</span></div><button className="game-action" onClick={()=>refresh().catch((reason)=>setError(reason.message))}>Refresh board ↻</button>
-    </>}
-    <small className="online-player-note">Signed in as {user?.username || user?.full_name || 'Player'} · This board syncs between both accounts.</small>
-  </section>
+export function OnlineMatch({slug,sessionId,user}){
+ const [room,setRoom]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[guess,setGuess]=useState('')
+ const seat=Number(room?.seat),match=room?.session_data?.match||null
+ const nameFor=(number)=>room?.players?.find(player=>Number(player.seat)===number)?.full_name||'Opponent'
+ const mine=user?.full_name||nameFor(seat),auth=useMemo(()=>({Authorization:`Bearer ${localStorage.getItem('sq_token')||''}`}),[])
+ const refresh=useCallback(async()=>{const response=await fetch(`/api/social/sessions/${sessionId}`,{headers:auth});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.message||'Could not join this game room.');setRoom(data.session)},[sessionId,auth])
+ useEffect(()=>{refresh().catch(reason=>setError(reason.message));const timer=setInterval(()=>refresh().catch(()=>{}),900);return()=>clearInterval(timer)},[refresh])
+ useEffect(()=>{if(match?.winner!==null&&match?.winner!==undefined)gameSwal({title:match.winner===0?'It’s a draw!':match.winner===seat?`${mine} wins!`:`${nameFor(match.winner)} wins!`,text:`Online ${names[slug]} match complete.`});else if(room?.status==='completed'&&match?.draw)gameSwal({title:'It’s a draw!',text:`The online ${names[slug]} board is full.`})},[match?.winner,match?.draw,room?.status,seat,mine,slug])
+ const act=async(action)=>{if(!match||match.turn!==seat||match.winner!==null||busy)return false;setBusy(true);setError('');try{const response=await fetch(`/api/social/sessions/${sessionId}/state`,{method:'PUT',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({revision:match.revision,action})});const data=await response.json().catch(()=>({}));if(!response.ok){if(data.match)setRoom(current=>({...current,session_data:{...current.session_data,match:data.match}}));throw new Error(data.message||'Move could not be saved.')}setRoom(current=>({...current,status:data.status,session_data:{...current.session_data,match:data.match}}));gameToast(`${mine} played a move.`);return true}catch(reason){setError(reason.message);refresh().catch(()=>{});return false}finally{setBusy(false)}}
+ const disabled=!match||match.turn!==seat||Boolean(match.winner)||room?.status==='completed'||busy
+ const scores=match?.scores||[0,0]
+ const grid=(board,width,fn,opts={})=><div className={`online-grid ${opts.className||''}`} style={{'--online-columns':width}}>{board.map((mark,index)=><button type="button" key={index} className={`${mark?`online-mark-${mark}`:''} ${opts.cellClass?.(index)||''}`} disabled={disabled||opts.disabled?.(index,mark)} onClick={()=>fn(index)} aria-label={opts.label?.(index,mark)||`Square ${index+1}`}>{opts.text?.(index,mark)??(mark===1?'×':mark===2?'○':'')}</button>)}</div>
+ const directions=['left','center','right']
+ const submitWord=async(event)=>{event.preventDefault();if(guess.length===5&&await act({word:guess}))setGuess('')}
+ return <section className="online-match online-match-all" aria-label={`${names[slug]} online match`}>
+  <div className="online-match-head"><div><span className="eyebrow dark-eyebrow">LIVE ONLINE MATCH</span><h2>{names[slug]||'Online game'}</h2></div><span className={`online-seat seat-${seat}`}>{mine} · {seat===1?'Blue':'Red'}</span></div>
+  {error&&<div className="online-error" role="alert"><span>{error}</span><button type="button" onClick={()=>setError('')}>Dismiss</button></div>}
+  {!match?<p className="online-waiting">Connecting both players to the shared game…</p>:<>
+   <p className="online-turn" aria-live="polite">{match.winner!==null?match.winner===0?'Round drawn.':`${nameFor(match.winner)} wins!`:match.draw?'Round drawn.':room.status==='completed'?'The match is complete.':match.turn===seat?`${mine}, your turn`:`Waiting for ${nameFor(match.turn)}…`}</p>
+   {(slug==='neon-tic-tac-toe'||slug==='five-lines')&&grid(match.board,slug==='five-lines'?5:3,index=>act({index}),{className:slug==='five-lines'?'online-five-lines':'online-ttt-board',label:(i,m)=>`Square ${i+1}${m?`, ${nameFor(m)}`:''}`})}
+   {slug==='connect-four'&&<div className="online-connect-board">{Array.from({length:6},(_,row)=><div key={row}>{Array.from({length:7},(_,col)=>{const mark=match.board[row*7+col];return <button key={col} type="button" className={mark?`online-mark-${mark}`:''} disabled={disabled||Boolean(mark)} onClick={()=>act({index:col})} aria-label={`Column ${col+1}, row ${row+1}`}>{mark?'●':''}</button>})}</div>)}</div>}
+   {slug==='word-sprint'&&<div className="online-word-game"><div className="online-word-boards">{match.guesses.map((guesses,player)=><section key={player} className={player===seat-1?'is-own':''}><header><b>{player===0?nameFor(1):nameFor(2)}</b><small>{guesses.length}/{match.maxTries} tries</small></header>{Array.from({length:match.maxTries},(_,row)=><div className="online-word-row" key={row}>{Array.from({length:5},(_,col)=>{const item=guesses[row];return <span key={col} className={item?`letter-${item.feedback[col]}`:''}>{item?.word?.[col]||''}</span>})}</div>)}</section>)}</div><form className="online-word-entry" onSubmit={submitWord}><input value={guess} onChange={event=>setGuess(event.target.value.replace(/[^a-z]/gi,'').slice(0,5))} maxLength={5} placeholder="Type a five-letter guess" aria-label="Five-letter word guess" disabled={disabled} autoComplete="off"/><button className="game-action" disabled={disabled||guess.length!==5}>Submit guess</button></form><small>Both players guess the same hidden word. Green means correct place; gold means elsewhere.</small></div>}
+   {slug==='memory-match'&&<div className="online-memory-game"><div className="online-score-row"><span>{nameFor(1)} <b>{scores[0]}</b></span><span>{nameFor(2)} <b>{scores[1]}</b></span></div>{grid(match.faces,4,index=>act({index}),{className:'online-memory-grid',disabled:i=>match.matched.includes(i)||match.revealed.includes(i)||match.phase==='resolve',cellClass:i=>match.matched.includes(i)?`online-memory-matched online-mark-${match.matchedBy?.[i]||seat}`:match.revealed.includes(i)?'online-memory-open':'',text:(i)=>match.faces[i]!==null?['☀','◆','●','▲','✿','♥','☾','★'][match.faces[i]]:'✳',label:(i)=>`Card ${i+1}`})}{match.phase==='resolve'&&match.turn===seat&&<button className="game-action" onClick={()=>act({type:'continue'})}>Hide cards and pass turn</button>}</div>}
+   {slug==='rock-paper-scissors'&&<div className="online-rps"><div className="online-score-row"><span>{nameFor(1)} <b>{scores[0]}</b></span><span>Round {match.round}</span><span>{nameFor(2)} <b>{scores[1]}</b></span></div><p>{match.choices?.[seat-1]?'Choice locked. Waiting for the other player…':'Choose without showing your opponent.'}</p><div>{Object.entries(rpsIcons).map(([choice,icon])=><button key={choice} disabled={disabled||Boolean(match.choices?.[seat-1])} onClick={()=>act({choice})}><span>{icon}</span>{choice}</button>)}</div>{match.lastResult!==undefined&&<small>{match.lastResult===0?'Round tied.':`${nameFor(match.lastResult)} won the round.`}</small>}</div>}
+   {slug==='dots-and-boxes'&&<div className="online-dots"><div className="online-score-row"><span>{nameFor(1)} <b>{scores[0]}</b></span><span>{nameFor(2)} <b>{scores[1]}</b></span></div><div className="online-dot-grid">{Array.from({length:7},(_,r)=><div className="online-dot-row" key={r}>{Array.from({length:7},(_,c)=>{const isDot=r%2===0&&c%2===0;const edge=r%2===0&&c%2===1?Math.floor(r/2)*3+Math.floor(c/2):r%2===1&&c%2===0?12+Math.floor(r/2)*4+Math.floor(c/2):-1;const box=r%2===1&&c%2===1?Math.floor(r/2)*3+Math.floor(c/2):-1;return isDot?<i className="online-dot" key={c}/>:edge>=0?<button key={c} className={`online-edge ${r%2?'vertical':''} ${match.edges[edge]?`online-mark-${match.edges[edge]}`:''}`} disabled={disabled||match.edges[edge]!==null} onClick={()=>act({index:edge})} aria-label={`Draw line ${edge+1}`}/>:<span key={c} className={`online-box ${match.boxes[box]?`online-mark-${match.boxes[box]}`:''}`}/ >})}</div>)}</div></div>}
+   {slug==='sea-battle'&&<div className="online-sea"><div><h3>Enemy waters · click to fire</h3>{grid(Array(100).fill(null),10,index=>act({index}),{className:'online-sea-grid',disabled:i=>match.shots[seat-1].some(s=>s.index===i),text:i=>{const shot=match.shots[seat-1].find(s=>s.index===i);return shot?(shot.hit?'✹':'·'):''},cellClass:i=>{const shot=match.shots[seat-1].find(s=>s.index===i);return shot?.hit?'sea-hit':shot?'sea-miss':''},label:i=>`Enemy square ${i+1}`})}</div><div><h3>Your fleet</h3>{grid(match.fleets?.[seat-1]||Array(100).fill(null),10,()=>{}, {className:'online-sea-grid own-fleet',text:i=>{const hit=match.shots[seat===1?1:0].find(s=>s.index===i);return hit?(hit.hit?'✹':'·'):''},cellClass:i=>match.fleets?.[seat-1]?.[i]?'ship-cell':match.shots[seat===1?1:0].some(s=>s.index===i)?'sea-miss':'',disabled:()=>true,label:i=>`Your sea square ${i+1}`})}</div><p>Ships found: {scores[seat-1]} / 17</p></div>}
+   {slug==='racing-duel'&&<div className="online-race"><div className="online-score-row"><span>{nameFor(1)} <b>{match.positions[0]} m</b></span><span>{nameFor(2)} <b>{match.positions[1]} m</b></span></div><div className="online-race-track">{match.positions.map((pos,i)=><div key={i}><span>{nameFor(i+1)}</span><i style={{width:`${Math.min(100,pos/match.distance*100)}%`}}/></div>)}</div><p>Pick a lane for your next sprint.</p><div className="online-lanes">{['Left','Center','Right'].map((label,lane)=><button key={lane} className={`game-action ${match.hazard===lane?'online-hazard-lane':''}`} disabled={disabled} onClick={()=>act({lane})}>{label}{match.hazard===lane?' · hazard':''}</button>)}</div><small>Reach {match.distance.toLocaleString()} metres first. Pick a clear lane to keep full speed.</small></div>}
+   {slug==='take-away'&&<div className="online-takeaway"><p className="online-token-count">{match.tokens} <small>tokens remain</small></p><div>{[1,2,3].map(count=><button key={count} className="game-action" disabled={disabled||match.tokens<count} onClick={()=>act({count})}>Take {count}</button>)}</div><small>Take 1–3 tokens. The player who takes the last token loses.</small></div>}
+   {slug==='math-sprint'&&<div className="online-math"><div className="online-score-row"><span>{nameFor(1)} <b>{scores[0]}/5</b></span><span>{nameFor(2)} <b>{scores[1]}/5</b></span></div><strong>{match.question?.text} = ?</strong><div>{match.question?.choices?.map(answer=><button className="game-action" disabled={disabled} key={answer} onClick={()=>act({answer})}>{answer}</button>)}</div><small>Get five correct answers first.</small></div>}
+   {slug==='penalty-shootout'&&<div className="online-penalty"><div className="online-score-row"><span>{nameFor(1)} <b>{scores[0]}</b></span><span>{nameFor(2)} <b>{scores[1]}</b></span></div><div className={`online-goal ${match.lastShot?.goal?'goal-scored':''}`}><div className="online-net"><i/><i/><i/></div>{match.phase==='save'&&match.shot&&<span className={`online-ball ball-${match.shot}`}>⚽</span>}{match.phase==='shoot'&&match.lastShot&&<span className={`online-ball ball-${match.lastShot.direction}`}>⚽</span>}<span className={`online-keeper keeper-${match.phase==='save'?'center':match.lastShot?.save||'center'}`}>🧤</span></div><p>{match.phase==='shoot'?seat===match.shooter?'Pick your shooting direction.':`${nameFor(match.shooter)} is shooting.`:seat!==match.shooter?'Keeper: choose where to dive.':`${nameFor(match.shooter)} shot. Waiting for the keeper.`}</p><div className="online-directions">{directions.map(direction=><button className="game-action" key={direction} disabled={disabled||match.phase==='save'&&seat===match.shooter||match.phase==='shoot'&&seat!==match.shooter} onClick={()=>act({direction})}>{match.phase==='shoot'?'Shoot':'Save'} {direction}</button>)}</div>{match.lastShot&&<small>{match.lastShot.goal?'Goal! The keeper missed.':'Saved! The keeper read the shot.'}</small>}</div>}
+   <div className="online-match-score"><span className="seat-1">{nameFor(1)} · Blue {seat===1?'(you)':''}</span><span className="seat-2">{nameFor(2)} · Red {seat===2?'(you)':''}</span></div><button className="game-action online-refresh" onClick={()=>refresh().catch(reason=>setError(reason.message))}>Refresh game ↻</button>
+  </>}
+  <small className="online-player-note">Signed in as {user?.full_name||user?.username||'Player'} · Moves sync between both accounts.</small>
+ </section>
 }

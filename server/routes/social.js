@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import pool from '../db/pool.js'
 import { requireAuth } from '../middleware/auth.js'
+import { applyOnlineMove, createOnlineMatch, onlineGameSlugs, privateMatch } from '../games/onlineEngines.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -253,7 +254,7 @@ router.get('/challenges', async (req, res, next) => {
 router.post('/challenges', async (req, res, next) => {
   const friendId = Number(req.body.friendId)
   const gameSlug = String(req.body.gameSlug || '')
-  if (!['neon-tic-tac-toe', 'connect-four'].includes(gameSlug)) return res.status(400).json({ message: 'Online play is currently available for Tic-Tac-Toe and Connect Four.' })
+  if (!onlineGameSlugs.includes(gameSlug)) return res.status(400).json({ message: 'Choose a published game for your online challenge.' })
   if (!Number.isSafeInteger(friendId) || friendId === Number(req.user.id)) return res.status(400).json({ message: 'Choose a friend to challenge.' })
   try {
     const { rows } = await pool.query(`SELECT g.slug FROM games g JOIN friendships f ON f.status = 'accepted'
@@ -284,8 +285,9 @@ router.post('/challenges/:id/respond', async (req, res, next) => {
     }
     const { rows: games } = await client.query('SELECT id FROM games WHERE slug = $1', [challenge.game_slug])
     if (!games[0]) throw new Error('The challenged game is no longer available.')
-    const size = challenge.game_slug === 'connect-four' ? 42 : 9
-    const sessionData = { challengeId: challenge.id, match: { board: Array(size).fill(null), turn: 1, winner: null, revision: 0 } }
+    const initialMatch=await createOnlineMatch(challenge.game_slug,client,[challenge.challenger_id,challenge.challenged_id])
+    if(!initialMatch)throw new Error('This game is not available for online play.')
+    const sessionData = { challengeId: challenge.id, match: initialMatch }
     const { rows: sessions } = await client.query(`INSERT INTO game_sessions (game_id, host_user_id, status, session_data)
       VALUES ($1, $2, 'active', $3::jsonb) RETURNING id`, [games[0].id, challenge.challenger_id, JSON.stringify(sessionData)])
     const sessionId = sessions[0].id
@@ -311,25 +313,11 @@ router.get('/sessions/:id', async (req, res, next) => {
     const { rows: players } = await pool.query(`SELECT sp.seat,COALESCE(p.full_name,u.username,'Player') AS full_name
       FROM session_players sp JOIN users u ON u.id=sp.user_id LEFT JOIN player_profiles p ON p.user_id=u.id
       WHERE sp.session_id=$1 AND sp.left_at IS NULL ORDER BY sp.seat`,[req.params.id])
-    res.json({ session: { ...rows[0], players } })
+    const session=rows[0]
+    session.session_data={...session.session_data,match:privateMatch(session.session_data.match,session.game_slug,Number(session.seat))}
+    res.json({ session: { ...session, players } })
   } catch (error) { next(error) }
 })
-
-function winningMark(board, slug) {
-  if (slug === 'neon-tic-tac-toe') {
-    const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
-    return lines.map((line) => board[line[0]] && board[line[0]] === board[line[1]] && board[line[0]] === board[line[2]] ? board[line[0]] : null).find(Boolean) || null
-  }
-  for (let r=0;r<6;r++) for (let c=0;c<7;c++) {
-    const mark=board[r*7+c]; if (!mark) continue
-    for (const [dr,dc] of [[0,1],[1,0],[1,1],[-1,1]]) {
-      const endR=r+dr*3,endC=c+dc*3
-      if(endR<0||endR>=6||endC<0||endC>=7)continue
-      if([1,2,3].every(step=>board[(r+dr*step)*7+c+dc*step]===mark))return mark
-    }
-  }
-  return null
-}
 
 router.put('/sessions/:id/state', async (req, res, next) => {
   const client = await pool.connect()
@@ -342,30 +330,19 @@ router.put('/sessions/:id/state', async (req, res, next) => {
     if(!room){await client.query('ROLLBACK');return res.status(404).json({message:'Game session not found.'})}
     const current=room.session_data?.match
     if(room.status!=='active'){await client.query('ROLLBACK');return res.status(409).json({message:'This match has ended.'})}
-    if(!['neon-tic-tac-toe','connect-four'].includes(room.game_slug)){await client.query('ROLLBACK');return res.status(400).json({message:'Online play is not available for this game yet.'})}
+    if(!onlineGameSlugs.includes(room.game_slug)){await client.query('ROLLBACK');return res.status(400).json({message:'This game is not available for online play.'})}
     if(!current){await client.query('ROLLBACK');return res.status(409).json({message:'The match is initializing. Refresh in a moment.'})}
     if(Number(req.body.revision)!==Number(current.revision)){await client.query('ROLLBACK');return res.status(409).json({message:'The board changed. Updating your view.',match:current})}
-    if(Number(room.seat)!==Number(current.turn)||current.winner){await client.query('ROLLBACK');return res.status(409).json({message:'It is not your turn.',match:current})}
-    const board=req.body.board
-    const size=room.game_slug==='neon-tic-tac-toe'?9:42
-    if(!Array.isArray(board)||board.length!==size||board.some((cell)=>cell!==null&&cell!==1&&cell!==2)){await client.query('ROLLBACK');return res.status(400).json({message:'Invalid board.'})}
-    let changes=[]
-    for(let i=0;i<size;i++)if(board[i]!==current.board[i])changes.push(i)
-    if(changes.length!==1||current.board[changes[0]]!==null||board[changes[0]]!==Number(room.seat)){await client.query('ROLLBACK');return res.status(400).json({message:'That move is not valid.'})}
-    if(room.game_slug==='connect-four'){
-      const col=changes[0]%7
-      for(let r=0;r<5;r++)if(board[r*7+col]!==null){await client.query('ROLLBACK');return res.status(400).json({message:'Counters must fall to the lowest available space.'})}
-      const row=Math.floor(changes[0]/7)
-      for(let r=row+1;r<6;r++)if(board[r*7+col]===null){await client.query('ROLLBACK');return res.status(400).json({message:'Counters must fall to the lowest available space.'})}
-    }
-    const winner=winningMark(board,room.game_slug)
-    const match={board,turn:Number(room.seat)===1?2:1,winner,revision:Number(current.revision)+1}
-    const status=winner||board.every(Boolean)?'completed':'active'
+    if(Number(req.body.revision)!==Number(current.revision)){await client.query('ROLLBACK');return res.status(409).json({message:'The game changed. Updating your view.',match:privateMatch(current,room.game_slug,Number(room.seat))})}
+    const outcome=applyOnlineMove(room.game_slug,current,Number(room.seat),req.body.action||{})
+    if(outcome.error){await client.query('ROLLBACK');return res.status(400).json({message:outcome.error})}
+    const match={...outcome.match,revision:Number(current.revision)+1}
+    const status=outcome.done?'completed':'active'
     await client.query(`UPDATE game_sessions SET session_data=jsonb_set(session_data,'{match}',$2::jsonb,true),
       status=$3::varchar,ended_at=CASE WHEN $3::varchar='completed' THEN NOW() ELSE ended_at END WHERE id=$1`,
       [room.id,JSON.stringify(match),status])
     await client.query('COMMIT')
-    res.json({match,status})
+    res.json({match:privateMatch(match,room.game_slug,Number(room.seat)),status})
   } catch(error){await client.query('ROLLBACK').catch(()=>{});next(error)}
   finally{client.release()}
 })

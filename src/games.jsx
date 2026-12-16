@@ -69,7 +69,7 @@ export function GameRoom({ games, user }) {
         <div className="game-stage-heading"><div><div className="game-tag">{game.tag} / {game.category}</div><h1>{game.title}</h1><p>{game.description}</p></div><div className="game-stage-burst">?</div></div>
         <GameSettingsPanel />
         
-        {searchParams.get('session') && ['neon-tic-tac-toe','connect-four'].includes(slug)
+        {searchParams.get('session')
           ? <OnlineMatch slug={slug} sessionId={searchParams.get('session')} user={user}/>
           : <>{slug === 'neon-tic-tac-toe' && <TicTacToe/>}{slug === 'word-sprint' && <WordDuel user={user} />}{slug === 'memory-match' && <MemoryMatch/>}{slug === 'connect-four' && <ConnectFour/>}{slug === 'rock-paper-scissors' && <RockPaperScissors/>}{slug === 'dots-and-boxes' && <DotsAndBoxes/>}{slug === 'sea-battle' && <SeaBattle/>}{slug === 'racing-duel' && <RacingDuel/>}{slug === 'take-away' && <TakeAway/>}{slug === 'five-lines' && <FiveLines/>}{slug === 'math-sprint' && <MathSprint/>}{slug === 'penalty-shootout' && <PenaltyShootout/>}</>}
         {user ? <ChatBox room={slug} sessionId={searchParams.get('session')} label={`${game.title} chat`} /> : <p className="game-chat-login"><Link to="/login">Sign in</Link> to chat with players in this game.</p>}
