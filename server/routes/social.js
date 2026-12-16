@@ -1,0 +1,305 @@
+import { Router } from 'express'
+import pool from '../db/pool.js'
+import { requireAuth } from '../middleware/auth.js'
+
+const router = Router()
+router.use(requireAuth)
+
+const profileColumns = `u.id, u.username, p.full_name, p.display_name, p.avatar_url, p.bio,
+  COALESCE(p.display_name, p.full_name, u.username, 'Player') AS player_name,
+  COALESCE(p.profile_visibility, 'private') AS profile_visibility,
+  (u.last_seen_at > NOW() - INTERVAL '90 seconds') AS online`
+
+router.post('/presence', async (req, res, next) => {
+  try {
+    await pool.query('UPDATE users SET last_seen_at = NOW() WHERE id = $1 AND is_active = TRUE', [req.user.id])
+    res.json({ ok: true })
+  } catch (error) { next(error) }
+})
+
+router.get('/profile', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${profileColumns}, s.profile_visibility AS show_profile
+      FROM users u LEFT JOIN player_profiles p ON p.user_id = u.id
+      LEFT JOIN user_settings s ON s.user_id = u.id WHERE u.id = $1`, [req.user.id])
+    res.json({ profile: rows[0] || null })
+  } catch (error) { next(error) }
+})
+
+router.put('/profile/visibility', async (req, res, next) => {
+  const visibility = req.body.showProfile === true ? 'public' : 'private'
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query(`INSERT INTO player_profiles (user_id, profile_visibility) VALUES ($1, $2)
+      ON CONFLICT (user_id) DO UPDATE SET profile_visibility = EXCLUDED.profile_visibility, updated_at = NOW()`, [req.user.id, visibility])
+    await client.query(`INSERT INTO user_settings (user_id, profile_visibility) VALUES ($1, $2)
+      ON CONFLICT (user_id) DO UPDATE SET profile_visibility = EXCLUDED.profile_visibility, updated_at = NOW()`, [req.user.id, visibility])
+    await client.query('COMMIT')
+    res.json({ showProfile: visibility === 'public' })
+  } catch (error) { await client.query('ROLLBACK').catch(() => {}); next(error) }
+  finally { client.release() }
+})
+
+router.get('/users/search', async (req, res, next) => {
+  const q = String(req.query.q || '').trim().replace(/[%_]/g, '')
+  if (q.length === 1) return res.json({ users: [] })
+  try {
+    const filter = q.length >= 2 ? 'AND (COALESCE(u.username, \'\') ILIKE $2 OR COALESCE(p.full_name, \'\') ILIKE $2)' : ''
+    const values = q.length >= 2 ? [req.user.id, `%${q}%`] : [req.user.id]
+    const { rows } = await pool.query(`SELECT ${profileColumns} FROM users u
+      JOIN player_profiles p ON p.user_id = u.id JOIN user_settings s ON s.user_id = u.id
+      WHERE u.id <> $1 AND u.is_active = TRUE AND s.profile_visibility = 'public'
+        ${filter} ORDER BY (u.last_seen_at > NOW() - INTERVAL '90 seconds') DESC, COALESCE(u.username, p.full_name) LIMIT 30`, values)
+    res.json({ users: rows })
+  } catch (error) { next(error) }
+})
+
+router.get('/friends', async (req, res, next) => {
+  try {
+    const [friends, incoming, outgoing] = await Promise.all([
+      pool.query(`SELECT ${profileColumns}, f.updated_at AS since FROM friendships f
+        JOIN users u ON u.id = CASE WHEN f.requester_id = $1 THEN f.addressee_id ELSE f.requester_id END
+        LEFT JOIN player_profiles p ON p.user_id = u.id WHERE f.status = 'accepted'
+          AND (f.requester_id = $1 OR f.addressee_id = $1) ORDER BY online DESC, u.username`, [req.user.id]),
+      pool.query(`SELECT ${profileColumns}, f.created_at FROM friendships f JOIN users u ON u.id = f.requester_id
+        LEFT JOIN player_profiles p ON p.user_id = u.id WHERE f.addressee_id = $1 AND f.status = 'pending' ORDER BY f.created_at DESC`, [req.user.id]),
+      pool.query(`SELECT ${profileColumns}, f.created_at FROM friendships f JOIN users u ON u.id = f.addressee_id
+        LEFT JOIN player_profiles p ON p.user_id = u.id WHERE f.requester_id = $1 AND f.status = 'pending' ORDER BY f.created_at DESC`, [req.user.id]),
+    ])
+    res.json({ friends: friends.rows, incoming: incoming.rows, outgoing: outgoing.rows })
+  } catch (error) { next(error) }
+})
+
+router.post('/friends/:userId/request', async (req, res, next) => {
+  const userId = Number(req.params.userId)
+  if (!Number.isSafeInteger(userId) || userId === Number(req.user.id)) return res.status(400).json({ message: 'Choose another player.' })
+  try {
+    const { rows: target } = await pool.query(`SELECT u.id FROM users u JOIN user_settings s ON s.user_id = u.id
+      WHERE u.id = $1 AND u.is_active = TRUE AND s.profile_visibility = 'public'`, [userId])
+    if (!target[0]) return res.status(404).json({ message: 'That player is unavailable.' })
+    const { rows: existing } = await pool.query(`SELECT id, status, requester_id FROM friendships
+      WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)`, [req.user.id, userId])
+    if (existing.some((row) => row.status === 'accepted')) return res.status(409).json({ message: 'You are already friends.' })
+    if (existing.some((row) => row.status === 'blocked')) return res.status(403).json({ message: 'A friend request cannot be sent to this player.' })
+    const incomingRequest = existing.find((row) => row.status === 'pending' && String(row.requester_id) === String(userId))
+    if (incomingRequest) {
+      await pool.query(`UPDATE friendships SET status = 'accepted', updated_at = NOW() WHERE id = $1`, [incomingRequest.id])
+      return res.json({ status: 'accepted' })
+    }
+    if (existing.some((row) => row.status === 'pending')) return res.status(409).json({ message: 'A request is already waiting.' })
+    const { rows } = await pool.query(`INSERT INTO friendships (requester_id, addressee_id, status)
+      VALUES ($1, $2, 'pending') ON CONFLICT (requester_id, addressee_id) DO NOTHING RETURNING id`, [req.user.id, userId])
+    if (!rows[0]) return res.status(409).json({ message: 'A request is already waiting.' })
+    await pool.query(`INSERT INTO notifications (user_id, kind, title, body, payload)
+      VALUES ($1, 'friend_request', 'New friend request', $2, $3::jsonb)`, [userId, `${req.user.username} sent you a friend request.`, JSON.stringify({ userId: req.user.id })])
+    res.status(201).json({ status: 'pending' })
+  } catch (error) { next(error) }
+})
+
+router.post('/friends/requests/:userId/accept', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`UPDATE friendships SET status = 'accepted', updated_at = NOW()
+      WHERE requester_id = $1 AND addressee_id = $2 AND status = 'pending' RETURNING id`, [req.params.userId, req.user.id])
+    if (!rows[0]) return res.status(404).json({ message: 'That request is no longer pending.' })
+    res.json({ status: 'accepted' })
+  } catch (error) { next(error) }
+})
+
+router.delete('/friends/:userId', async (req, res, next) => {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query(`DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2)
+      OR (requester_id = $2 AND addressee_id = $1)`, [req.user.id, req.params.userId])
+    await client.query(`UPDATE game_challenges SET status = 'cancelled', updated_at = NOW()
+      WHERE status = 'pending' AND ((challenger_id = $1 AND challenged_id = $2) OR (challenger_id = $2 AND challenged_id = $1))`, [req.user.id, req.params.userId])
+    await client.query('COMMIT')
+    res.json({ removed: true })
+  } catch (error) { await client.query('ROLLBACK').catch(() => {}); next(error) }
+  finally { client.release() }
+})
+
+router.get('/challenges', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT c.id, c.game_slug, c.status, c.session_id, c.created_at,
+      c.challenger_id, c.challenged_id, COALESCE(pa.display_name,pa.full_name,a.username,'Player') AS challenger,
+      COALESCE(pb.display_name,pb.full_name,b.username,'Player') AS challenged
+      FROM game_challenges c JOIN users a ON a.id = c.challenger_id JOIN users b ON b.id = c.challenged_id
+      LEFT JOIN player_profiles pa ON pa.user_id=a.id LEFT JOIN player_profiles pb ON pb.user_id=b.id
+      WHERE (c.challenger_id = $1 OR c.challenged_id = $1) AND c.created_at > NOW() - INTERVAL '30 days'
+      ORDER BY c.created_at DESC LIMIT 40`, [req.user.id])
+    res.json({ challenges: rows })
+  } catch (error) { next(error) }
+})
+
+router.post('/challenges', async (req, res, next) => {
+  const friendId = Number(req.body.friendId)
+  const gameSlug = String(req.body.gameSlug || '')
+  if (!['neon-tic-tac-toe', 'connect-four'].includes(gameSlug)) return res.status(400).json({ message: 'Online play is currently available for Tic-Tac-Toe and Connect Four.' })
+  if (!Number.isSafeInteger(friendId) || friendId === Number(req.user.id)) return res.status(400).json({ message: 'Choose a friend to challenge.' })
+  try {
+    const { rows } = await pool.query(`SELECT g.slug FROM games g JOIN friendships f ON f.status = 'accepted'
+      AND ((f.requester_id = $1 AND f.addressee_id = $2) OR (f.requester_id = $2 AND f.addressee_id = $1))
+      WHERE g.slug = $3 LIMIT 1`, [req.user.id, friendId, gameSlug])
+    if (!rows[0]) return res.status(403).json({ message: 'You can challenge only an accepted friend to an available game.' })
+    const { rows: challenge } = await pool.query(`INSERT INTO game_challenges (challenger_id, challenged_id, game_slug)
+      VALUES ($1, $2, $3) RETURNING id, status, game_slug, created_at`, [req.user.id, friendId, gameSlug])
+    await pool.query(`INSERT INTO notifications (user_id, kind, title, body, payload)
+      VALUES ($1, 'game_challenge', 'Game challenge', $2, $3::jsonb)`, [friendId, `${req.user.username || 'A friend'} challenged you to ${gameSlug}.`, JSON.stringify({ challengeId: challenge[0].id, gameSlug })])
+    res.status(201).json({ challenge: challenge[0] })
+  } catch (error) { next(error) }
+})
+
+router.post('/challenges/:id/respond', async (req, res, next) => {
+  const accept = req.body.accept === true
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const { rows } = await client.query(`SELECT * FROM game_challenges WHERE id = $1 AND challenged_id = $2 AND status = 'pending' FOR UPDATE`, [req.params.id, req.user.id])
+    if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'That challenge is no longer pending.' }) }
+    const challenge = rows[0]
+    if (!accept) {
+      await client.query(`UPDATE game_challenges SET status = 'declined', updated_at = NOW() WHERE id = $1`, [challenge.id])
+      await client.query('COMMIT')
+      return res.json({ status: 'declined' })
+    }
+    const { rows: games } = await client.query('SELECT id FROM games WHERE slug = $1', [challenge.game_slug])
+    if (!games[0]) throw new Error('The challenged game is no longer available.')
+    const size = challenge.game_slug === 'connect-four' ? 42 : 9
+    const sessionData = { challengeId: challenge.id, match: { board: Array(size).fill(null), turn: 1, winner: null, revision: 0 } }
+    const { rows: sessions } = await client.query(`INSERT INTO game_sessions (game_id, host_user_id, status, session_data)
+      VALUES ($1, $2, 'active', $3::jsonb) RETURNING id`, [games[0].id, challenge.challenger_id, JSON.stringify(sessionData)])
+    const sessionId = sessions[0].id
+    await client.query(`INSERT INTO session_players (session_id, user_id, seat) VALUES ($1, $2, 1), ($1, $3, 2)`, [sessionId, challenge.challenger_id, challenge.challenged_id])
+    await client.query(`UPDATE game_challenges SET status = 'accepted', session_id = $2, updated_at = NOW() WHERE id = $1`, [challenge.id, sessionId])
+    await client.query('COMMIT')
+    res.json({ status: 'accepted', sessionId, gameSlug: challenge.game_slug })
+  } catch (error) { await client.query('ROLLBACK').catch(() => {}); next(error) }
+  finally { client.release() }
+})
+
+// Polling based game rooms keep both browsers on one authoritative, versioned board.
+router.get('/sessions/:id', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT s.id, g.slug AS game_slug, s.status, s.session_data,
+      sp.seat FROM game_sessions s JOIN games g ON g.id = s.game_id
+      JOIN session_players sp ON sp.session_id = s.id AND sp.user_id = $2 AND sp.left_at IS NULL
+      WHERE s.id = $1`, [req.params.id, req.user.id])
+    if (!rows[0]) return res.status(404).json({ message: 'Game session not found.' })
+    res.json({ session: rows[0] })
+  } catch (error) { next(error) }
+})
+
+function winningMark(board, slug) {
+  if (slug === 'neon-tic-tac-toe') {
+    const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
+    return lines.map((line) => board[line[0]] && board[line[0]] === board[line[1]] && board[line[0]] === board[line[2]] ? board[line[0]] : null).find(Boolean) || null
+  }
+  for (let r=0;r<6;r++) for (let c=0;c<7;c++) {
+    const mark=board[r*7+c]; if (!mark) continue
+    for (const [dr,dc] of [[0,1],[1,0],[1,1],[-1,1]]) {
+      const endR=r+dr*3,endC=c+dc*3
+      if(endR<0||endR>=6||endC<0||endC>=7)continue
+      if([1,2,3].every(step=>board[(r+dr*step)*7+c+dc*step]===mark))return mark
+    }
+  }
+  return null
+}
+
+router.put('/sessions/:id/state', async (req, res, next) => {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const { rows } = await client.query(`SELECT s.id, s.status, s.session_data, g.slug AS game_slug, sp.seat
+      FROM game_sessions s JOIN games g ON g.id=s.game_id JOIN session_players sp ON sp.session_id=s.id
+      WHERE s.id=$1 AND sp.user_id=$2 AND sp.left_at IS NULL FOR UPDATE OF s`, [req.params.id, req.user.id])
+    const room=rows[0]
+    if(!room){await client.query('ROLLBACK');return res.status(404).json({message:'Game session not found.'})}
+    const current=room.session_data?.match
+    if(room.status!=='active'){await client.query('ROLLBACK');return res.status(409).json({message:'This match has ended.'})}
+    if(!['neon-tic-tac-toe','connect-four'].includes(room.game_slug)){await client.query('ROLLBACK');return res.status(400).json({message:'Online play is not available for this game yet.'})}
+    if(!current){await client.query('ROLLBACK');return res.status(409).json({message:'The match is initializing. Refresh in a moment.'})}
+    if(Number(req.body.revision)!==Number(current.revision)){await client.query('ROLLBACK');return res.status(409).json({message:'The board changed. Updating your view.',match:current})}
+    if(Number(room.seat)!==Number(current.turn)||current.winner){await client.query('ROLLBACK');return res.status(409).json({message:'It is not your turn.',match:current})}
+    const board=req.body.board
+    const size=room.game_slug==='neon-tic-tac-toe'?9:42
+    if(!Array.isArray(board)||board.length!==size||board.some((cell)=>cell!==null&&cell!==1&&cell!==2)){await client.query('ROLLBACK');return res.status(400).json({message:'Invalid board.'})}
+    let changes=[]
+    for(let i=0;i<size;i++)if(board[i]!==current.board[i])changes.push(i)
+    if(changes.length!==1||current.board[changes[0]]!==null||board[changes[0]]!==Number(room.seat)){await client.query('ROLLBACK');return res.status(400).json({message:'That move is not valid.'})}
+    if(room.game_slug==='connect-four'){
+      const col=changes[0]%7
+      for(let r=0;r<5;r++)if(board[r*7+col]!==null){await client.query('ROLLBACK');return res.status(400).json({message:'Counters must fall to the lowest available space.'})}
+      const row=Math.floor(changes[0]/7)
+      for(let r=row+1;r<6;r++)if(board[r*7+col]===null){await client.query('ROLLBACK');return res.status(400).json({message:'Counters must fall to the lowest available space.'})}
+    }
+    const winner=winningMark(board,room.game_slug)
+    const match={board,turn:Number(room.seat)===1?2:1,winner,revision:Number(current.revision)+1}
+    const status=winner||board.every(Boolean)?'completed':'active'
+    await client.query(`UPDATE game_sessions SET session_data=jsonb_set(session_data,'{match}',$2::jsonb,true),
+      status=$3,ended_at=CASE WHEN $3='completed' THEN NOW() ELSE ended_at END WHERE id=$1`,
+      [room.id,JSON.stringify(match),status])
+    await client.query('COMMIT')
+    res.json({match,status})
+  } catch(error){await client.query('ROLLBACK').catch(()=>{});next(error)}
+  finally{client.release()}
+})
+
+router.get('/chat', async (req, res, next) => {
+  const withUser = Number(req.query.withUser)
+  const sessionId = Number(req.query.sessionId)
+  const roomSlug = String(req.query.room || '')
+  try {
+    let rows
+    if (Number.isSafeInteger(withUser) && withUser > 0) {
+      const { rows: allowed } = await pool.query(`SELECT 1 FROM friendships WHERE status = 'accepted' AND
+        ((requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1))`, [req.user.id, withUser])
+      if (!allowed.length) return res.status(403).json({ message: 'Direct chat is available between friends.' })
+      ;({ rows } = await pool.query(`SELECT m.id, m.body, m.created_at, m.sender_id, u.username AS sender
+        FROM chat_messages m JOIN users u ON u.id = m.sender_id
+        WHERE (m.sender_id = $1 AND m.recipient_id = $2) OR (m.sender_id = $2 AND m.recipient_id = $1)
+        ORDER BY m.id DESC LIMIT 60`, [req.user.id, withUser]))
+    } else if (Number.isSafeInteger(sessionId) && sessionId > 0) {
+      const { rows: allowed } = await pool.query('SELECT 1 FROM session_players WHERE session_id = $1 AND user_id = $2 AND left_at IS NULL', [sessionId, req.user.id])
+      if (!allowed.length) return res.status(403).json({ message: 'Join this game session to read its chat.' })
+      ;({ rows } = await pool.query(`SELECT m.id, m.body, m.created_at, m.sender_id, u.username AS sender
+        FROM chat_messages m JOIN users u ON u.id = m.sender_id WHERE m.session_id = $1 ORDER BY m.id DESC LIMIT 60`, [sessionId]))
+    } else if (roomSlug) {
+      const { rows: exists } = await pool.query('SELECT 1 FROM games WHERE slug = $1', [roomSlug])
+      if (!exists.length) return res.status(404).json({ message: 'Game chat not found.' })
+      ;({ rows } = await pool.query(`SELECT m.id, m.body, m.created_at, m.sender_id, u.username AS sender
+        FROM chat_messages m JOIN users u ON u.id = m.sender_id WHERE m.room_slug = $1 ORDER BY m.id DESC LIMIT 60`, [roomSlug]))
+    } else return res.status(400).json({ message: 'Choose a friend chat or game room.' })
+    res.json({ messages: rows.reverse() })
+  } catch (error) { next(error) }
+})
+
+router.post('/chat', async (req, res, next) => {
+  const body = String(req.body.body || '').trim().slice(0, 1000)
+  const recipientId = req.body.withUser ? Number(req.body.withUser) : null
+  const sessionId = req.body.sessionId ? Number(req.body.sessionId) : null
+  const roomSlug = req.body.room ? String(req.body.room) : null
+  if (!body) return res.status(400).json({ message: 'Write a message first.' })
+  if ([recipientId, sessionId, roomSlug].filter(Boolean).length !== 1) return res.status(400).json({ message: 'Choose exactly one chat.' })
+  try {
+    if (recipientId) {
+      const { rows } = await pool.query(`SELECT 1 FROM friendships WHERE status = 'accepted' AND
+        ((requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1))`, [req.user.id, recipientId])
+      if (!rows.length) return res.status(403).json({ message: 'Direct chat is available between friends.' })
+    }
+    if (sessionId) {
+      const { rows } = await pool.query('SELECT 1 FROM session_players WHERE session_id = $1 AND user_id = $2 AND left_at IS NULL', [sessionId, req.user.id])
+      if (!rows.length) return res.status(403).json({ message: 'Join this game session to chat.' })
+    }
+    if (roomSlug) {
+      const { rows } = await pool.query('SELECT 1 FROM games WHERE slug = $1', [roomSlug])
+      if (!rows.length) return res.status(404).json({ message: 'Game chat not found.' })
+    }
+    const { rows } = await pool.query(`INSERT INTO chat_messages (sender_id, recipient_id, room_slug, session_id, body)
+      VALUES ($1, $2, $3, $4, $5) RETURNING id, body, created_at, sender_id`, [req.user.id, recipientId, roomSlug, sessionId, body])
+    res.status(201).json({ message: { ...rows[0], sender: req.user.username } })
+  } catch (error) { next(error) }
+})
+
+export default router

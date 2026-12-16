@@ -1,0 +1,117 @@
+/* Shared surface and text tokens keep every page readable in both themes. */
+html[data-theme="light"] {
+  color-scheme: light;
+  --ui-canvas: #f4f2eb;
+  --ui-surface: #fffdf8;
+  --ui-surface-raised: #f7f5ee;
+  --ui-surface-muted: #ece9df;
+  --ui-border: #dedacd;
+  --ui-text: #25261f;
+  --ui-muted: #6e6d64;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --ui-canvas: #151815;
+  --ui-surface: #20241f;
+  --ui-surface-raised: #282d27;
+  --ui-surface-muted: #30352f;
+  --ui-border: #41473e;
+  --ui-text: #f4f1e8;
+  --ui-muted: #b6b4aa;
+}
+
+html[data-theme="light"] :where(input, select, textarea) { color-scheme: light; }
+html[data-theme="dark"] :where(input, select, textarea) { color-scheme: dark; }
+
+/* Keep controls and secondary text legible on dark game surfaces. */
+html[data-theme="dark"] .mode-picker button,
+html[data-theme="dark"] .difficulty-picker button,
+html[data-theme="dark"] .sea-mode-picker button,
+html[data-theme="dark"] .racing-mode-picker button {
+  background: var(--ui-surface-raised);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+html[data-theme="dark"] .mode-picker button small,
+html[data-theme="dark"] .difficulty-picker > span,
+html[data-theme="dark"] .difficulty-picker button,
+html[data-theme="dark"] .sea-mode-picker button,
+html[data-theme="dark"] .racing-mode-picker button { color: var(--ui-muted); }
+html[data-theme="dark"] .mode-picker button.mode-selected,
+html[data-theme="dark"] .difficulty-picker button.difficulty-active,
+html[data-theme="dark"] .sea-mode-picker button.mode-selected,
+html[data-theme="dark"] .racing-mode-picker button.mode-selected {
+  background: color-mix(in srgb, var(--accent) 22%, var(--ui-surface));
+  border-color: var(--accent);
+  color: var(--ui-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+html[data-theme="dark"] .sea-mode-picker button.mode-selected,
+html[data-theme="dark"] .racing-mode-picker button.mode-selected { color: var(--ui-text); }
+
+html[data-theme="dark"] .game-settings-trigger,
+html[data-theme="dark"] .sea-orient,
+html[data-theme="dark"] .game-action {
+  border-color: var(--ui-border);
+}
+html[data-theme="dark"] .game-settings-trigger:hover,
+html[data-theme="dark"] .sea-orient:hover { border-color: var(--accent); color: var(--ui-text); }
+html[data-theme="dark"] .sea-fleet-progress span,
+html[data-theme="dark"] .racing-control-deck,
+html[data-theme="dark"] .duel-panel,
+html[data-theme="dark"] .word-library-view,
+html[data-theme="dark"] .panel-card,
+html[data-theme="dark"] .social-privacy {
+  box-shadow: 0 10px 28px #0002;
+}
+html[data-theme="dark"] .game-stage-heading h1,
+html[data-theme="dark"] .game-side-panel h2,
+html[data-theme="dark"] .sea-setup-heading h2,
+html[data-theme="dark"] .sea-battle-top h2,
+html[data-theme="dark"] .racing-track-panel > header b,
+html[data-theme="dark"] .duel-panel-header h2,
+html[data-theme="dark"] .word-library-header h2 { color: var(--ui-text); }
+html[data-theme="dark"] .difficulty-picker button:hover,
+html[data-theme="dark"] .sea-mode-picker button:hover,
+html[data-theme="dark"] .racing-mode-picker button:hover {
+  border-color: var(--accent);
+}
+
+/* Inputs and pop-ups use the same surface contrast as their parent page. */
+html[data-theme="dark"] .game-settings-panel,
+html[data-theme="dark"] .theme-popover,
+html[data-theme="dark"] .social-chat-modal,
+html[data-theme="dark"] .challenge-modal { background: var(--ui-surface); color: var(--ui-text); border-color: var(--ui-border); }
+html[data-theme="dark"] .player-search input,
+html[data-theme="dark"] .chat-compose input,
+html[data-theme="dark"] .duel-guess-form input,
+html[data-theme="dark"] .auth-form input { color: var(--ui-text); }
+html[data-theme="dark"] .chat-message-list,
+html[data-theme="dark"] .challenge-game-grid > button { background: var(--ui-canvas); }
+html[data-theme="dark"] .chat-message-list,
+html[data-theme="dark"] .challenge-game-grid > button,
+html[data-theme="dark"] .chat-compose input { border-color: var(--ui-border); }
+
+/* Light mode gets a little separation between the play area and surrounding page. */
+html[data-theme="light"] .game-stage,
+html[data-theme="light"] .panel-card,
+html[data-theme="light"] .social-privacy,
+html[data-theme="light"] .sea-board-panel,
+html[data-theme="light"] .duel-panel,
+html[data-theme="light"] .racing-track-panel,
+html[data-theme="light"] .racing-control-deck {
+  box-shadow: 0 10px 30px #25261f0a;
+}
+html[data-theme="light"] .game-stage { border-color: #e7e2d7; }
+html[data-theme="light"] .game-card,
+html[data-theme="light"] .game-stage,
+html[data-theme="light"] .panel-card,
+html[data-theme="light"] .duel-panel,
+html[data-theme="light"] .sea-board-panel,
+html[data-theme="light"] .racing-track-panel,
+html[data-theme="light"] .racing-control-deck { transition: border-color .2s, box-shadow .2s, transform .2s; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}

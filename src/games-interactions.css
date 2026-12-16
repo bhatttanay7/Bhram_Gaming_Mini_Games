@@ -1,0 +1,2 @@
+.answer-slot-drag-target{background:#e6efca!important;border-color:#92a64f!important;transform:translateY(-4px) scale(1.08);box-shadow:0 7px 15px #33441e22}.letter-tile{user-select:none;touch-action:manipulation;will-change:transform}.letter-tile-dragging{transform:scale(1.08) rotate(4deg);box-shadow:0 10px 22px #212a1d38;transition:transform .12s,opacity .12s,box-shadow .12s}.letter-tile:active{transform:scale(.95)}
+html[data-theme="dark"] .answer-slot-drag-target{background:#d8ec9c!important;border-color:#97af58!important}

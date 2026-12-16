@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env*
+!.env.example
+npm-debug.log*
+.DS_Store
+Thumbs.db
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+credentials.json
+service-account*.json
+coverage/
+.render/
