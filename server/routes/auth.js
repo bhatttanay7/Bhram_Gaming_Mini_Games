@@ -62,7 +62,12 @@ router.post('/register', async (req, res, next) => {
     res.status(201).json({ user: responseUser, token: createToken(responseUser) })
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {})
-    if (error.code === '23505') return res.status(409).json({ message: 'That username, email, or mobile number is already in use.' })
+    if (error.code === '23505') {
+      const identifier = String(error.constraint || '').includes('username') ? 'username'
+        : String(error.constraint || '').includes('email') ? 'email'
+          : String(error.constraint || '').includes('mobile') ? 'mobile number' : 'sign-in detail'
+      return res.status(409).json({ message: `That ${identifier} is already in use. Try logging in or choose a different one.` })
+    }
     next(error)
   } finally { client?.release() }
 })

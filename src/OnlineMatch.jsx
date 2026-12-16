@@ -15,13 +15,14 @@ export function OnlineMatch({ slug, sessionId, user }) {
     const response = await fetch(`/api/social/sessions/${sessionId}`, { headers: auth })
     const data = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(data.message || 'Could not join this game room.')
-    setRoom(data.session); setError('')
+    setRoom(data.session)
   }, [sessionId])
   useEffect(() => { refresh().catch((reason) => setError(reason.message)); const timer=setInterval(()=>refresh().catch(()=>{}),900); return()=>clearInterval(timer) }, [refresh])
   useEffect(() => { if (match?.winner) gameSwal({ title: match.winner === seat ? 'You win!' : `${match.winner === 1 ? 'Player 1' : 'Player 2'} wins!`, text: 'The online match is complete.' }) }, [match?.winner, seat])
 
   const play = async (index) => {
     if (!match || match.turn !== seat || match.winner || busy) return
+    setError('')
     const board = [...match.board]
     if (slug === 'connect-four') {
       const col=index
@@ -42,7 +43,7 @@ export function OnlineMatch({ slug, sessionId, user }) {
   }
   const winner = match?.winner
   return <section className="online-match" aria-label="Online game"><div className="online-match-head"><div><span className="eyebrow dark-eyebrow">ONLINE FRIEND MATCH</span><h2>{slug==='connect-four'?'Connect Four':'Tic-Tac-Toe'}</h2></div><span className={`online-seat seat-${seat}`}>You are Player {seat}</span></div>
-    {error&&<p className="social-notice notice-error" role="alert">{error}</p>}
+    {error&&<div className="online-error" role="alert"><span>{error}</span><button type="button" onClick={()=>setError('')} aria-label="Dismiss error">Dismiss</button></div>}
     {!match?<p className="online-waiting">Connecting you to the shared board…</p>:<><p className="online-turn" aria-live="polite">{winner?`Player ${winner} wins!`:room.status==='completed'?'The match is a draw.':match.turn===seat?'Your turn':`Waiting for Player ${match.turn}…`}</p>
       {slug==='neon-tic-tac-toe'?<div className="online-ttt-board">{match.board.map((mark,index)=><button key={index} className={mark?`online-mark-${mark}`:''} disabled={Boolean(mark)||match.turn!==seat||Boolean(winner)||room.status==='completed'||busy} onClick={()=>play(index)} aria-label={`Square ${index+1}${mark?`, Player ${mark}`:''}`}>{mark===1?'×':mark===2?'○':''}</button>)}</div>:<div className="online-connect-board">{Array.from({length:6},(_,row)=><div key={row}>{Array.from({length:7},(_,col)=>{const mark=match.board[row*7+col];return <button key={col} className={mark?`online-mark-${mark}`:''} disabled={match.turn!==seat||Boolean(winner)||room.status==='completed'||busy||Boolean(mark)} onClick={()=>play(col)} aria-label={`Column ${col+1}, row ${row+1}${mark?`, Player ${mark}`:''}`}>{mark?'●':''}</button>})}</div>)}</div>}
       <div className="online-match-score"><span className="seat-1">Player 1 · Blue {seat===1?'(you)':''}</span><span className="seat-2">Player 2 · Red {seat===2?'(you)':''}</span></div><button className="game-action" onClick={()=>refresh().catch((reason)=>setError(reason.message))}>Refresh board ↻</button>

@@ -238,7 +238,7 @@ router.put('/sessions/:id/state', async (req, res, next) => {
     const match={board,turn:Number(room.seat)===1?2:1,winner,revision:Number(current.revision)+1}
     const status=winner||board.every(Boolean)?'completed':'active'
     await client.query(`UPDATE game_sessions SET session_data=jsonb_set(session_data,'{match}',$2::jsonb,true),
-      status=$3,ended_at=CASE WHEN $3='completed' THEN NOW() ELSE ended_at END WHERE id=$1`,
+      status=$3::varchar,ended_at=CASE WHEN $3::varchar='completed' THEN NOW() ELSE ended_at END WHERE id=$1`,
       [room.id,JSON.stringify(match),status])
     await client.query('COMMIT')
     res.json({match,status})
