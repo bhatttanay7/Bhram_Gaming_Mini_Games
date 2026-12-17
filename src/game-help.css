@@ -1,0 +1,132 @@
+.game-help-wrap {
+  position: relative;
+  z-index: 12;
+  flex: 0 0 auto;
+}
+
+.game-help-trigger {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 65%, var(--line));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--paper) 86%, transparent);
+  color: var(--accent);
+  font: 600 19px 'Space Grotesk', sans-serif;
+  cursor: pointer;
+  transition: transform .45s cubic-bezier(.2,.8,.2,1), background .2s, box-shadow .2s;
+  animation: game-help-turn 12s linear infinite;
+}
+
+.game-help-trigger:hover,
+.game-help-trigger-open {
+  transform: rotate(180deg) scale(1.06);
+  background: var(--accent);
+  color: var(--ink);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 38%, transparent);
+  animation-play-state: paused;
+}
+
+.game-help-trigger:focus-visible,
+.game-help-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.game-help-panel {
+  position: absolute;
+  top: calc(100% + 13px);
+  right: 0;
+  width: min(360px, calc(100vw - 42px));
+  padding: 22px;
+  border: 1px solid color-mix(in srgb, var(--accent) 68%, var(--line));
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 18px 52px #0004, 0 0 24px color-mix(in srgb, var(--accent) 12%, transparent);
+  animation: game-help-enter .22s ease both;
+}
+
+.game-help-eyebrow {
+  color: var(--muted);
+  font: 8px 'DM Mono', monospace;
+  letter-spacing: 1.6px;
+}
+
+.game-help-panel h2 {
+  margin: 8px 30px 8px 0;
+  font: 600 20px 'Space Grotesk', sans-serif;
+}
+
+.game-help-panel p {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.game-help-panel h3 {
+  margin: 0 0 7px;
+  font: 600 11px 'Space Grotesk', sans-serif;
+}
+
+.game-help-panel ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-help-panel li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.game-help-panel li b {
+  color: var(--ink);
+  font-size: 10px;
+}
+
+.game-help-panel li span {
+  text-align: right;
+}
+
+.game-help-panel li.game-help-current {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  color: var(--ink);
+}
+
+.game-help-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 21px;
+  cursor: pointer;
+}
+
+@keyframes game-help-enter {
+  from { opacity: 0; transform: translateY(-6px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes game-help-turn {
+  to { rotate: 360deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-help-trigger { animation: none; transition: none; }
+  .game-help-panel { animation: none; }
+}

@@ -21,6 +21,21 @@ html[data-theme="dark"] {
   --ui-muted: #b6b4aa;
 }
 
+/* Pages without their own painted surface must follow the active theme too. */
+html[data-theme="light"],
+html[data-theme="light"] body,
+html[data-theme="light"] #root {
+  background: var(--ui-canvas);
+  color: var(--ui-text);
+}
+
+html[data-theme="dark"],
+html[data-theme="dark"] body,
+html[data-theme="dark"] #root {
+  background: var(--ui-canvas);
+  color: var(--ui-text);
+}
+
 html[data-theme="light"] :where(input, select, textarea) { color-scheme: light; }
 html[data-theme="dark"] :where(input, select, textarea) { color-scheme: dark; }
 

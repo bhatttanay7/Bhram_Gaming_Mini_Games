@@ -19,6 +19,7 @@ function makeQuestion(difficulty) {
 
 export function MathSprint() {
   const { settings } = useGameSettings()
+  const targetScore={easy:3,medium:5,hard:7,extreme:10}[settings.difficulty]||5
   const [mode, setMode] = useState('computer')
   const [question, setQuestion] = useState(() => makeQuestion(settings.difficulty))
   const [scores, setScores] = useState([0, 0])
@@ -26,7 +27,7 @@ export function MathSprint() {
   const [phase, setPhase] = useState('playing')
   const [winner, setWinner] = useState(null)
   const [handoff, setHandoff] = useState(false)
-  useEffect(() => { if (winner) gameSwal({ title: `${mode === 'computer' && winner === 2 ? 'Computer' : `Player ${winner}`} wins!`, text: 'First to five correct answers wins the math duel.' }) }, [winner, mode])
+  useEffect(() => { if (winner) gameSwal({ title: `${mode === 'computer' && winner === 2 ? 'Computer' : `Player ${winner}`} wins!`, text: `First to ${targetScore} points wins the math duel.` }) }, [winner, mode,targetScore])
   useEffect(() => {
     if (mode !== 'computer' || phase !== 'computer' || winner) return
     const timer = setTimeout(() => {
@@ -35,11 +36,11 @@ export function MathSprint() {
       if (Math.random() < accuracy) next[1] += 1
       setScores(next)
       gameToast(next[1] > scores[1] ? 'Computer solved it. 1 point for the computer.' : 'The computer missed that one.')
-      if (next[1] >= 5) setWinner(2)
+      if (next[1] >= targetScore) setWinner(2)
       else { setQuestion(makeQuestion(settings.difficulty)); setPhase('playing') }
     }, 850)
     return () => clearTimeout(timer)
-  }, [mode, phase, winner, settings.difficulty])
+  }, [mode, phase, winner, settings.difficulty,targetScore])
   const reset = (nextMode = mode) => { setMode(nextMode); setScores([0, 0]); setTurn(1); setQuestion(makeQuestion(settings.difficulty)); setWinner(null); setHandoff(false); setPhase('playing') }
   const answer = (value) => {
     if (phase !== 'playing' || winner || handoff || (mode === 'computer' && turn === 2)) return
@@ -48,16 +49,16 @@ export function MathSprint() {
     if (correct) next[turn - 1] += 1
     setScores(next)
     gameToast(`${mode === 'computer' && turn === 2 ? 'Computer' : `Player ${turn}`} ${correct ? 'got it right' : 'missed'}${correct ? ` · ${next[turn - 1]} points` : ''}.`)
-    if (next[turn - 1] >= 5) { setWinner(turn); return }
+    if (next[turn - 1] >= targetScore) { setWinner(turn); return }
     if (mode === 'computer') setPhase('computer')
     else { setTurn(turn === 1 ? 2 : 1); setQuestion(makeQuestion(settings.difficulty)); setHandoff(true) }
   }
   return <div className="math-sprint">
-    <GameModeCards mode={mode} onChange={reset} computerNote="Race the computer to five points" localNote="Take turns on one device"/>
+    <GameModeCards mode={mode} onChange={reset} computerNote={`Race the computer to ${targetScore} points`} localNote={`First to ${targetScore} points`}/>
     <div className="extra-game-score"><span>PLAYER 1 <b>{scores[0]}</b></span><span>{mode === 'computer' ? 'COMPUTER' : 'PLAYER 2'} <b>{scores[1]}</b></span></div>
     <p className="extra-game-turn" aria-live="polite">{winner ? 'Duel complete' : phase === 'computer' ? 'Computer is solving…' : `Player ${turn}, solve this one`}</p>
     <section className="math-question"><span className="eyebrow dark-eyebrow">QUICK MATH</span><strong>{question.text} = ?</strong><div className="math-answers">{question.choices.map((choice) => <button className="game-action" key={choice} disabled={phase !== 'playing' || Boolean(winner) || handoff || (mode === 'computer' && turn === 2)} onClick={() => answer(choice)}>{choice}</button>)}</div></section>
-    <p className="extra-game-hint">Get five right first to win. Difficulty follows this game's settings.</p>
+    <p className="extra-game-hint">Reach {targetScore} points first to win. Difficulty follows this game's settings.</p>
     <button className="game-action" onClick={() => reset()}>{winner ? 'Play again' : 'Reset match'}</button>
     {handoff && <div className="local-handoff" role="dialog" aria-modal="true"><div><span>✳</span><h2>Pass the device</h2><p>Hand the screen to Player {turn}. Tap when they are ready for their question.</p><button className="game-action" onClick={() => setHandoff(false)}>Player {turn} is ready</button></div></div>}
   </div>
@@ -65,6 +66,7 @@ export function MathSprint() {
 
 export function PenaltyShootout() {
   const { settings } = useGameSettings()
+  const targetScore={easy:3,medium:5,hard:7,extreme:10}[settings.difficulty]||5
   const [mode, setMode] = useState('computer')
   const [scores, setScores] = useState([0, 0])
   const [turn, setTurn] = useState(1)
@@ -78,9 +80,9 @@ export function PenaltyShootout() {
   const directions = ['Left', 'Center', 'Right']
   useEffect(() => {
     if (!winner) return
-    const timer = setTimeout(() => gameSwal({ title: `${mode === 'computer' && winner === 2 ? 'Computer' : `Player ${winner}`} wins!`, text: 'Five penalty goals wins the shootout.' }), 1550)
+    const timer = setTimeout(() => gameSwal({ title: `${mode === 'computer' && winner === 2 ? 'Computer' : `Player ${winner}`} wins!`, text: `${targetScore} penalty goals wins the shootout.` }), 1550)
     return () => clearTimeout(timer)
-  }, [winner, mode])
+  }, [winner, mode,targetScore])
   useEffect(() => {
     if (mode !== 'computer' || phase !== 'kick' || turn !== 2 || winner) return
     const timer = setTimeout(() => {
@@ -117,7 +119,7 @@ export function PenaltyShootout() {
     setHandoff(false)
     setMessage(goal ? `Goal! ${shooterName} scores.` : `${shooterName}'s shot was saved.`)
     gameToast(goal ? `Goal for ${shooterName}!` : `Saved! ${shooterName} missed the goal.`)
-    if (next[scoreIndex] >= 5) setWinner(shooter)
+    if (next[scoreIndex] >= targetScore) setWinner(shooter)
   }
   const chooseKick = (direction) => {
     if (phase !== 'kick' || winner || handoff || (mode === 'computer' && turn === 2)) return

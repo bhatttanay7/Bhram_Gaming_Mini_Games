@@ -9,8 +9,8 @@ const newPressed = () => [{ accelerate: false, brake: false }, { accelerate: fal
 
 export function RacingDuel() {
   const { settings } = useGameSettings()
-  const raceLength = { easy: 500, medium: 1000, hard: 1500, extreme: 2000 }[settings.difficulty] || 1000
-  const raceDistanceLabel = { easy: '500 m', medium: '1 km', hard: '1.5 km', extreme: '2 km' }[settings.difficulty] || '1 km'
+  const raceLength = { easy: 1000, medium: 2000, hard: 3000, extreme: 4000 }[settings.difficulty] || 2000
+  const raceDistanceLabel = { easy: '1 km', medium: '2 km', hard: '3 km', extreme: '4 km' }[settings.difficulty] || '2 km'
   const [mode, setMode] = useState('computer')
   const [running, setRunning] = useState(false)
   const [lanes, setLanes] = useState([1, 1])

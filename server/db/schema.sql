@@ -228,12 +228,14 @@ CREATE TABLE IF NOT EXISTS game_challenges (
   challenger_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   challenged_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   game_slug VARCHAR(50) NOT NULL,
+  difficulty VARCHAR(12) NOT NULL DEFAULT 'medium' CHECK (difficulty IN ('easy','medium','hard','extreme')),
   status VARCHAR(12) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')),
   session_id BIGINT REFERENCES game_sessions(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CHECK (challenger_id <> challenged_id)
 );
+ALTER TABLE game_challenges ADD COLUMN IF NOT EXISTS difficulty VARCHAR(12) NOT NULL DEFAULT 'medium';
 CREATE INDEX IF NOT EXISTS game_challenges_inbox_idx ON game_challenges (challenged_id, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS game_challenges_outbox_idx ON game_challenges (challenger_id, status, created_at DESC);
 
@@ -277,6 +279,10 @@ FROM (VALUES
   ('quick-play', 'dots-and-boxes', 'Dots & Boxes', 'Draw the lines, close a box, and claim the point.', 2, 2, 6)
   ,('arcade', 'racing-duel', 'Racing Duel', 'Two drivers race to the finish using keyboard or touch controls.', 2, 2, 7)
   ,('quick-play', 'sea-battle', 'Sea Battle', 'Hide your fleet, find your opponent, and claim the ocean.', 2, 2, 8)
+  ,('quick-play', 'take-away', 'Take Away', 'Take one, two, or three tokens. Avoid taking the last one.', 2, 2, 9)
+  ,('quick-play', 'five-lines', 'Five Lines', 'Build your own 5×5 board, then race to complete five lines.', 2, 2, 10)
+  ,('brain-break', 'math-sprint', 'Math Sprint', 'Solve quick number puzzles and race to five points.', 2, 2, 11)
+  ,('arcade', 'penalty-shootout', 'Penalty Shootout', 'Pick your corner, read the keeper, and score five goals.', 2, 2, 12)
 ) AS g(category_slug, slug, title, description, min_players, max_players, sort_order)
 JOIN game_categories c ON c.slug = g.category_slug
 ON CONFLICT (slug) DO UPDATE SET

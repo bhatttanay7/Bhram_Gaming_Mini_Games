@@ -31,9 +31,9 @@ const chooseWord = (dictionary, excluded = []) => {
   return choices[Math.floor(Math.random() * choices.length)] || null
 }
 
-function GuessGrid({ guesses, failed = false, wordLength }) {
+function GuessGrid({ guesses, failed = false, wordLength, maxTries = 5 }) {
   return <div className="duel-guess-grid" aria-label="Previous guesses">
-    {Array.from({ length: 5 }, (_, row) => {
+    {Array.from({ length: maxTries }, (_, row) => {
       const guess = guesses[row]
       return <div className="duel-guess-row" key={row}>
         {Array.from({ length: wordLength }, (_, index) => <span className={`duel-letter ${guess ? `letter-${guess.feedback[index]}` : ''}`} key={index}>{guess?.word[index] || ''}</span>)}
@@ -43,11 +43,11 @@ function GuessGrid({ guesses, failed = false, wordLength }) {
   </div>
 }
 
-function DuelPanel({ title, subtitle, guesses, failed, children, computerThinking, winner, wordLength }) {
+function DuelPanel({ title, subtitle, guesses, failed, children, computerThinking, winner, wordLength, maxTries }) {
   const sideClass = title === 'Computer' || title === 'Player 2' ? 'duel-player-two' : 'duel-player-one'
   return <section className={`duel-panel ${sideClass} ${winner?'duel-panel-winner':''}`} style={{ '--word-length': wordLength || 5 }}>
-    <header className="duel-panel-header"><div><span className="eyebrow dark-eyebrow">{subtitle}</span><h2>{title}</h2></div><span className="duel-tries">{guesses.length}/5 <small>TRIES</small></span></header>
-    <GuessGrid guesses={guesses} failed={failed} wordLength={wordLength}/>
+    <header className="duel-panel-header"><div><span className="eyebrow dark-eyebrow">{subtitle}</span><h2>{title}</h2></div><span className="duel-tries">{guesses.length}/{maxTries} <small>TRIES</small></span></header>
+    <GuessGrid guesses={guesses} failed={failed} wordLength={wordLength} maxTries={maxTries}/>
     {computerThinking && <p className="duel-thinking" aria-live="polite"><i/>Thinking through the letters…</p>}
     {children}
   </section>
@@ -65,6 +65,7 @@ export function WordDuel({ user }) {
   const [mode, setMode] = useState('computer')
   const { settings } = useGameSettings()
   const { difficulty } = settings
+  const maxTries={easy:10,medium:7,hard:5,extreme:3}[difficulty]||7
   const [playing, setPlaying] = useState(false)
   const [targets, setTargets] = useState({ player: '', opponent: '' })
   const [guesses, setGuesses] = useState({ player: [], opponent: [] })
@@ -184,7 +185,7 @@ export function WordDuel({ user }) {
 
   const finishIfBothOut = (side, nextCount) => {
     const other = side === 'player' ? 'opponent' : 'player'
-    if (nextCount >= 5 && failed[other]) setPlaying(false)
+    if (nextCount >= maxTries && failed[other]) setPlaying(false)
   }
 
   const submitGuess = async (side, raw = inputs[side]) => {
@@ -217,7 +218,7 @@ export function WordDuel({ user }) {
     if (word === targets[side]) {
       setWinner(side)
       setPlaying(false)
-    } else if (next.length >= 5) {
+    } else if (next.length >= maxTries) {
       setFailed((current) => ({ ...current, [side]: true }))
       finishIfBothOut(side, next.length)
     }
@@ -242,13 +243,13 @@ export function WordDuel({ user }) {
       if (word === targets.opponent) {
         setWinner('opponent')
         setPlaying(false)
-      } else if (next.length >= 5) {
+      } else if (next.length >= maxTries) {
         setFailed((current) => ({ ...current, opponent: true }))
         if (failed.player) setPlaying(false)
       }
     }, difficulty === 'hard' ? 800 : 1250)
     return () => clearTimeout(timer)
-  }, [playing, mode, failed.opponent, failed.player, winner, guesses.opponent, guesses.player, targets.opponent, dictionary, difficulty])
+  }, [playing, mode, failed.opponent, failed.player, winner, guesses.opponent, guesses.player, targets.opponent, dictionary, difficulty,maxTries])
 
   const onGuess = (side, event) => {
     event.preventDefault()
@@ -277,15 +278,15 @@ export function WordDuel({ user }) {
   if (libraryOpen) return <div className="word-duel word-library-view"><div className="word-library-header"><div><span className="eyebrow dark-eyebrow">YOUR COLLECTION</span><h2>Word library</h2><p>{library.length} unique valid {library.length === 1 ? 'word' : 'words'} used in earlier rounds.</p></div><button className="game-action" onClick={() => setLibraryOpen(false)}>Back to game ↗</button></div>{library.length ? <div className="word-library-list">{library.map((word, index) => <span key={word} style={{ '--word-index': index }}>{word.toUpperCase()}</span>)}</div> : <div className="word-library-empty">Your library is empty. Start a round and your valid guesses will appear here.</div>}</div>
 
   return <div className="word-duel">
-    {!playing && <div className="word-duel-controls"><GameModeCards mode={mode} onChange={setMode} computerNote="Race the arcade brain" localNote="Two players, one device" ariaLabel="Choose duel opponent" /><p className="duel-rules">Two different secret words. Five guesses each. First to solve their word wins.</p><div className="duel-start-actions"><button className="game-action" onClick={startRound} disabled={!targetHistoryLoaded}>{!targetHistoryLoaded?'Loading word history…':visibleWhenFinished?'Play another duel':'Start duel'} ↗</button><button className="word-library-button" onClick={openLibrary}>Word library <span>{library.length}</span></button></div></div>}
+    {!playing && <div className="word-duel-controls"><GameModeCards mode={mode} onChange={setMode} computerNote="Race the arcade brain" localNote="Two players, one device" ariaLabel="Choose duel opponent" /><p className="duel-rules">Two different secret words. {maxTries} guesses each. First to solve their word wins.</p><div className="duel-start-actions"><button className="game-action" onClick={startRound} disabled={!targetHistoryLoaded}>{!targetHistoryLoaded?'Loading word history…':visibleWhenFinished?'Play another duel':'Start duel'} ↗</button><button className="word-library-button" onClick={openLibrary}>Word library <span>{library.length}</span></button></div></div>}
     <div className="word-duel-board">
-      <DuelPanel title={playing || roundOver ? panelTitle('player') : mode==='computer'?'You':'Player 1'} subtitle={mode==='computer'?'YOUR WORD':'PLAYER 1 · YOUR WORD'} guesses={guesses.player} failed={failed.player} winner={winner==='player'} wordLength={targets.player.length || 5}>
+      <DuelPanel title={playing || roundOver ? panelTitle('player') : mode==='computer'?'You':'Player 1'} subtitle={mode==='computer'?'YOUR WORD':'PLAYER 1 · YOUR WORD'} guesses={guesses.player} failed={failed.player} winner={winner==='player'} wordLength={targets.player.length || 5} maxTries={maxTries}>
         {playing && playerForm('player')}
         {visibleWhenFinished && winner==='player' && <p className="duel-outcome">You solved it first!</p>}
         {visibleWhenFinished && !winner && <p className="duel-reveal">The word was <b>{targets.player.toUpperCase()}</b></p>}
       </DuelPanel>
       <div className="duel-divider"><span>VS</span></div>
-      <DuelPanel title={playing || roundOver ? panelTitle('opponent') : mode==='computer'?'Computer':'Player 2'} subtitle={mode==='computer'?'COMPUTER · ITS WORD':'PLAYER 2 · YOUR WORD'} guesses={guesses.opponent} failed={failed.opponent} computerThinking={playing && mode==='computer' && guesses.opponent.length < guesses.player.length && !failed.opponent && winner!=='player'} winner={winner==='opponent'} wordLength={targets.opponent.length || 5}>
+      <DuelPanel title={playing || roundOver ? panelTitle('opponent') : mode==='computer'?'Computer':'Player 2'} subtitle={mode==='computer'?'COMPUTER · ITS WORD':'PLAYER 2 · YOUR WORD'} guesses={guesses.opponent} failed={failed.opponent} computerThinking={playing && mode==='computer' && guesses.opponent.length < guesses.player.length && !failed.opponent && winner!=='player'} winner={winner==='opponent'} wordLength={targets.opponent.length || 5} maxTries={maxTries}>
         {playing && mode==='friends' && playerForm('opponent')}
         {visibleWhenFinished && winner==='opponent' && <p className="duel-outcome">{mode==='computer'?'The computer solved its word first.':'Player 2 solved it first.'}</p>}
         {visibleWhenFinished && !winner && <p className="duel-reveal">The word was <b>{targets.opponent.toUpperCase()}</b></p>}

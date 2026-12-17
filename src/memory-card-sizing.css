@@ -1,0 +1,24 @@
+.memory-grid .memory-card {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.memory-grid .memory-face {
+  max-width: 76%;
+  max-height: 76%;
+  overflow: hidden;
+}
+
+.memory-grid .memory-face i {
+  max-width: 100%;
+  max-height: 100%;
+  font-size: clamp(12px, 2.5vw, 26px);
+  line-height: 1;
+}
+
+.online-memory-grid > button {
+  min-width: 0;
+  overflow: hidden;
+  font-size: clamp(12px, 2.8vw, 28px);
+}

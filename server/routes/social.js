@@ -5,6 +5,7 @@ import { applyOnlineMove, createOnlineMatch, onlineGameSlugs, privateMatch } fro
 
 const router = Router()
 router.use(requireAuth)
+const isDatabaseId = (value) => /^\d{1,19}$/.test(value) && BigInt(value) > 0n && BigInt(value) <= 9223372036854775807n
 
 const profileColumns = `u.id, u.username, p.full_name, p.display_name, p.avatar_url, p.bio,
   COALESCE(p.full_name, p.display_name, u.username, 'Player') AS player_name,
@@ -21,6 +22,10 @@ router.post('/presence', async (req, res, next) => {
 router.get('/notifications', async (req, res, next) => {
   const includeRead = req.query.all === 'true'
   try {
+    // Older app builds could leave the original invite notification after a response.
+    await pool.query(`DELETE FROM notifications n USING game_challenges c
+      WHERE n.user_id = $1 AND n.kind = 'game_challenge'
+        AND n.payload->>'challengeId' = c.id::text AND c.status <> 'pending'`, [req.user.id])
     const { rows } = await pool.query(`
       SELECT id::text, kind, title, body, created_at, payload, read_at, FALSE AS message_alert FROM notifications
         WHERE user_id=$1 AND ($2::boolean OR read_at IS NULL)
@@ -46,10 +51,10 @@ router.post('/notifications/read', async (req,res,next)=>{
   const ids=Array.isArray(req.body.ids)?req.body.ids.map(String).slice(0,40):[]
   try{
     for(const id of ids){
-      if(id.startsWith('message:')) await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE id=$1 AND recipient_id=$2',[id.slice(8),req.user.id])
+      if(id.startsWith('message:')&&isDatabaseId(id.slice(8))) await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE id=$1::bigint AND recipient_id=$2',[id.slice(8),req.user.id])
       else if(id.startsWith('game:')) await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
         VALUES($1,'game_arrival','New game arrival','',jsonb_build_object('slug',$2),NOW()) ON CONFLICT DO NOTHING`,[req.user.id,id.slice(5)])
-      else if(/^\d+$/.test(id)) await pool.query('UPDATE notifications SET read_at=NOW() WHERE id=$1 AND user_id=$2',[id,req.user.id])
+      else if(isDatabaseId(id)) await pool.query('UPDATE notifications SET read_at=NOW() WHERE id=$1::bigint AND user_id=$2',[id,req.user.id])
     }
     res.json({read:true})
   }catch(error){next(error)}
@@ -251,21 +256,50 @@ router.get('/challenges', async (req, res, next) => {
   } catch (error) { next(error) }
 })
 
+router.delete('/challenges', async (req, res, next) => {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const { rows } = await client.query('DELETE FROM game_challenges WHERE challenger_id = $1 OR challenged_id = $1 RETURNING id, challenged_id', [req.user.id])
+    for (const challenge of rows) await client.query(`DELETE FROM notifications WHERE user_id = $1 AND kind = 'game_challenge' AND payload->>'challengeId' = $2`, [challenge.challenged_id, String(challenge.id)])
+    await client.query('COMMIT')
+    res.json({ deleted: rows.length })
+  } catch (error) { await client.query('ROLLBACK').catch(() => {}); next(error) }
+  finally { client.release() }
+})
+
+router.delete('/challenges/:id', async (req, res, next) => {
+  if (!/^\d+$/.test(req.params.id)) return res.status(400).json({ message: 'Choose a valid challenge.' })
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const { rows } = await client.query(`DELETE FROM game_challenges WHERE id = $1 AND (challenger_id = $2 OR challenged_id = $2) RETURNING id, challenged_id`, [req.params.id, req.user.id])
+    if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'Challenge not found.' }) }
+    await client.query(`DELETE FROM notifications WHERE user_id = $1 AND kind = 'game_challenge' AND payload->>'challengeId' = $2`, [rows[0].challenged_id, String(rows[0].id)])
+    await client.query('COMMIT')
+    res.json({ deleted: true })
+  } catch (error) { await client.query('ROLLBACK').catch(() => {}); next(error) }
+  finally { client.release() }
+})
+
 router.post('/challenges', async (req, res, next) => {
   const friendId = Number(req.body.friendId)
   const gameSlug = String(req.body.gameSlug || '')
+  const difficulty = String(req.body.difficulty || 'medium')
   if (!onlineGameSlugs.includes(gameSlug)) return res.status(400).json({ message: 'Choose a published game for your online challenge.' })
+  if (!['easy','medium','hard','extreme'].includes(difficulty)) return res.status(400).json({ message: 'Choose a valid difficulty.' })
   if (!Number.isSafeInteger(friendId) || friendId === Number(req.user.id)) return res.status(400).json({ message: 'Choose a friend to challenge.' })
   try {
-    const { rows } = await pool.query(`SELECT g.slug FROM games g JOIN friendships f ON f.status = 'accepted'
-      AND ((f.requester_id = $1 AND f.addressee_id = $2) OR (f.requester_id = $2 AND f.addressee_id = $1))
-      WHERE g.slug = $3 LIMIT 1`, [req.user.id, friendId, gameSlug])
-    if (!rows[0]) return res.status(403).json({ message: 'You can challenge only an accepted friend to an available game.' })
-    const { rows: challenge } = await pool.query(`INSERT INTO game_challenges (challenger_id, challenged_id, game_slug)
-      VALUES ($1, $2, $3) RETURNING id, status, game_slug, created_at`, [req.user.id, friendId, gameSlug])
+    const { rows: games } = await pool.query('SELECT slug FROM games WHERE slug = $1 AND is_published = TRUE', [gameSlug])
+    if (!games[0]) return res.status(404).json({ message: 'That game is not available for online play yet. Refresh the game catalog and try again.' })
+    const { rows: friendship } = await pool.query(`SELECT 1 FROM friendships WHERE status = 'accepted'
+      AND ((requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)) LIMIT 1`, [req.user.id, friendId])
+    if (!friendship[0]) return res.status(403).json({ message: 'You can challenge only an accepted friend. Accept their friend request first.' })
+    const { rows: challenge } = await pool.query(`INSERT INTO game_challenges (challenger_id, challenged_id, game_slug, difficulty)
+      VALUES ($1, $2, $3, $4) RETURNING id, status, game_slug, difficulty, created_at`, [req.user.id, friendId, gameSlug, difficulty])
     await pool.query(`INSERT INTO notifications (user_id, kind, title, body, payload)
-      SELECT $1, 'game_challenge', 'Game challenge', COALESCE(p.full_name,u.username,'A friend') || ' challenged you to ' || $2 || '.', $3::jsonb
-      FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$4`, [friendId, gameSlug, JSON.stringify({ challengeId: challenge[0].id, gameSlug }), req.user.id])
+      SELECT $1, 'game_challenge', 'Game challenge', COALESCE(p.full_name,u.username,'A friend') || ' challenged you to ' || $2 || ' (' || $5 || ' difficulty).', $3::jsonb
+      FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$4`, [friendId, gameSlug, JSON.stringify({ challengeId: challenge[0].id, gameSlug, difficulty }), req.user.id, difficulty])
     res.status(201).json({ challenge: challenge[0] })
   } catch (error) { next(error) }
 })
@@ -275,27 +309,44 @@ router.post('/challenges/:id/respond', async (req, res, next) => {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const { rows } = await client.query(`SELECT * FROM game_challenges WHERE id = $1 AND challenged_id = $2 AND status = 'pending' FOR UPDATE`, [req.params.id, req.user.id])
+    const { rows } = await client.query(`SELECT * FROM game_challenges WHERE id = $1 AND challenged_id = $2 FOR UPDATE`, [req.params.id, req.user.id])
     if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'That challenge is no longer pending.' }) }
     const challenge = rows[0]
+    if (challenge.status === 'accepted' && challenge.session_id) {
+      await client.query(`DELETE FROM notifications WHERE user_id = $1 AND kind = 'game_challenge' AND payload->>'challengeId' = $2`, [req.user.id, String(challenge.id)])
+      await client.query('COMMIT')
+      return res.json({ status: 'accepted', sessionId: challenge.session_id, gameSlug: challenge.game_slug })
+    }
+    if (challenge.status === 'declined') {
+      await client.query(`DELETE FROM notifications WHERE user_id = $1 AND kind = 'game_challenge' AND payload->>'challengeId' = $2`, [req.user.id, String(challenge.id)])
+      await client.query('COMMIT')
+      return res.json({ status: 'declined' })
+    }
+    if (challenge.status !== 'pending') {
+      await client.query('ROLLBACK')
+      return res.status(409).json({ message: 'This challenge was cancelled.' })
+    }
     if (!accept) {
       await client.query(`UPDATE game_challenges SET status = 'declined', updated_at = NOW() WHERE id = $1`, [challenge.id])
+      await client.query(`DELETE FROM notifications WHERE user_id = $1 AND kind = 'game_challenge' AND payload->>'challengeId' = $2`, [req.user.id, String(challenge.id)])
       await client.query('COMMIT')
       return res.json({ status: 'declined' })
     }
     const { rows: games } = await client.query('SELECT id FROM games WHERE slug = $1', [challenge.game_slug])
     if (!games[0]) throw new Error('The challenged game is no longer available.')
-    const initialMatch=await createOnlineMatch(challenge.game_slug,client,[challenge.challenger_id,challenge.challenged_id])
+    const initialMatch=await createOnlineMatch(challenge.game_slug,client,[challenge.challenger_id,challenge.challenged_id],{difficulty:challenge.difficulty})
     if(!initialMatch)throw new Error('This game is not available for online play.')
-    const sessionData = { challengeId: challenge.id, match: initialMatch }
+    initialMatch.difficulty=challenge.difficulty||'medium'
+    const sessionData = { challengeId: challenge.id, difficulty: challenge.difficulty || 'medium', match: initialMatch }
     const { rows: sessions } = await client.query(`INSERT INTO game_sessions (game_id, host_user_id, status, session_data)
       VALUES ($1, $2, 'active', $3::jsonb) RETURNING id`, [games[0].id, challenge.challenger_id, JSON.stringify(sessionData)])
     const sessionId = sessions[0].id
     await client.query(`INSERT INTO session_players (session_id, user_id, seat) VALUES ($1, $2, 1), ($1, $3, 2)`, [sessionId, challenge.challenger_id, challenge.challenged_id])
     await client.query(`UPDATE game_challenges SET status = 'accepted', session_id = $2, updated_at = NOW() WHERE id = $1`, [challenge.id, sessionId])
     await client.query(`INSERT INTO notifications(user_id,kind,title,body,payload)
-      SELECT $1,'game_challenge_accepted','Challenge accepted',COALESCE(p.full_name,u.username,'Your friend') || ' accepted your challenge.',jsonb_build_object('challengeId',$2,'sessionId',$3,'gameSlug',$4)
+      SELECT $1,'game_challenge_accepted','Challenge accepted',COALESCE(p.full_name,u.username,'Your friend') || ' accepted your challenge.',jsonb_build_object('challengeId',$2::bigint,'sessionId',$3::bigint,'gameSlug',$4::text)
       FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$1`, [challenge.challenger_id,challenge.id,sessionId,challenge.game_slug])
+    await client.query(`DELETE FROM notifications WHERE user_id = $1 AND kind = 'game_challenge' AND payload->>'challengeId' = $2`, [req.user.id, String(challenge.id)])
     await client.query('COMMIT')
     res.json({ status: 'accepted', sessionId, gameSlug: challenge.game_slug })
   } catch (error) { await client.query('ROLLBACK').catch(() => {}); next(error) }
@@ -310,7 +361,7 @@ router.get('/sessions/:id', async (req, res, next) => {
       JOIN session_players sp ON sp.session_id = s.id AND sp.user_id = $2 AND sp.left_at IS NULL
       WHERE s.id = $1`, [req.params.id, req.user.id])
     if (!rows[0]) return res.status(404).json({ message: 'Game session not found.' })
-    const { rows: players } = await pool.query(`SELECT sp.seat,COALESCE(p.full_name,u.username,'Player') AS full_name
+    const { rows: players } = await pool.query(`SELECT sp.seat,sp.user_id,COALESCE(p.full_name,u.username,'Player') AS full_name
       FROM session_players sp JOIN users u ON u.id=sp.user_id LEFT JOIN player_profiles p ON p.user_id=u.id
       WHERE sp.session_id=$1 AND sp.left_at IS NULL ORDER BY sp.seat`,[req.params.id])
     const session=rows[0]
@@ -332,8 +383,9 @@ router.put('/sessions/:id/state', async (req, res, next) => {
     if(room.status!=='active'){await client.query('ROLLBACK');return res.status(409).json({message:'This match has ended.'})}
     if(!onlineGameSlugs.includes(room.game_slug)){await client.query('ROLLBACK');return res.status(400).json({message:'This game is not available for online play.'})}
     if(!current){await client.query('ROLLBACK');return res.status(409).json({message:'The match is initializing. Refresh in a moment.'})}
-    if(Number(req.body.revision)!==Number(current.revision)){await client.query('ROLLBACK');return res.status(409).json({message:'The board changed. Updating your view.',match:current})}
-    if(Number(req.body.revision)!==Number(current.revision)){await client.query('ROLLBACK');return res.status(409).json({message:'The game changed. Updating your view.',match:privateMatch(current,room.game_slug,Number(room.seat))})}
+    const simultaneous=['math-sprint','racing-duel'].includes(room.game_slug)
+    const setupMove=['five-lines','sea-battle'].includes(room.game_slug)&&current.phase==='setup'
+    if(!simultaneous&&!setupMove&&Number(req.body.revision)!==Number(current.revision)){await client.query('ROLLBACK');return res.status(409).json({message:'The game changed. Updating your view.',match:privateMatch(current,room.game_slug,Number(room.seat))})}
     const outcome=applyOnlineMove(room.game_slug,current,Number(room.seat),req.body.action||{})
     if(outcome.error){await client.query('ROLLBACK');return res.status(400).json({message:outcome.error})}
     const match={...outcome.match,revision:Number(current.revision)+1}
