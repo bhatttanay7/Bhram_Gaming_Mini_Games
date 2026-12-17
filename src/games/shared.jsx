@@ -242,6 +242,7 @@ export function ConnectFour() {
   useEffect(()=>{if(winner)gameSwal({title:`${mode==='computer'&&winner==='Y'?'Computer':`Player ${winner==='R'?'1':'2'}`} wins!`,text:`${connect} counters connected.`});else if(draw)gameSwal({title:'It is a draw!',text:'The board is full.'})},[winner,draw,connect])
   const computerTurn=mode==='computer'&&turn==='Y'&&!winner&&!draw
   const reset=()=>{setBoard(Array(rows*cols).fill(''));setTurn('R')}
+  useEffect(()=>{setBoard(Array(rows*cols).fill(''));setTurn('R');setHandoff(false)},[rows,cols])
   const changeMode=(value)=>{setMode(value);reset()}
   useEffect(()=>{if(!computerTurn)return;const timer=setTimeout(()=>{const col=chooseConnectMove(board,difficulty,rows,cols,connect);const next=dropConnect(board,col,'Y',rows,cols);if(next){setBoard(next);setTurn('R')}},520);return()=>clearTimeout(timer)},[computerTurn,board,difficulty,rows,cols,connect])
   const drop=(col)=>{if(winner||draw||computerTurn)return;const next=dropConnect(board,col,turn,rows,cols);if(next){setBoard(next);setTurn(turn==='R'?'Y':'R');if(mode==='friends'){setHandoff(true);gameToast(`Player ${turn==='R'?1:2} dropped a counter.`)}}}
