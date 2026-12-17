@@ -29,6 +29,7 @@ router.get('/notifications', async (req, res, next) => {
     const { rows } = await pool.query(`
       SELECT id::text, kind, title, body, created_at, payload, read_at, FALSE AS message_alert FROM notifications
         WHERE user_id=$1 AND ($2::boolean OR read_at IS NULL)
+          AND NOT(kind='game_arrival' AND read_at IS NOT NULL)
       UNION ALL
       SELECT ('message:' || m.id)::text, 'message', 'New message',
         COALESCE(p.full_name,u.username,'Friend') || ': ' || LEFT(m.body,120), m.created_at,
@@ -74,9 +75,24 @@ router.delete('/notifications/:id',async(req,res,next)=>{
 
 router.delete('/notifications',async(req,res,next)=>{
   try{
-    await pool.query('DELETE FROM notifications WHERE user_id=$1',[req.user.id])
+    await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
+      SELECT $1,'game_arrival','New game arrival','',jsonb_build_object('slug',g.slug),NOW()
+      FROM games g WHERE g.is_published=TRUE AND g.created_at>NOW()-INTERVAL '14 days'
+        AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.user_id=$1 AND n.kind='game_arrival' AND n.payload->>'slug'=g.slug AND n.read_at IS NOT NULL)`,[req.user.id])
+    await pool.query(`DELETE FROM notifications WHERE user_id=$1
+      AND NOT(kind='game_arrival' AND read_at IS NOT NULL)`,[req.user.id])
     await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE recipient_id=$1 AND read_at IS NULL',[req.user.id])
     res.json({cleared:true})
+  }catch(error){next(error)}
+})
+
+router.get('/popular-games',async(req,res,next)=>{
+  try{
+    const {rows}=await pool.query(`SELECT g.slug,(COUNT(DISTINCT s.id)+COUNT(DISTINCT sc.id))::int AS plays
+      FROM games g LEFT JOIN game_sessions s ON s.game_id=g.id AND s.status IN ('active','completed')
+      LEFT JOIN scores sc ON sc.game_id=g.id OR sc.game_slug=g.slug
+      WHERE g.is_published=TRUE GROUP BY g.id ORDER BY plays DESC,g.sort_order ASC LIMIT 6`)
+    res.json({games:rows})
   }catch(error){next(error)}
 })
 

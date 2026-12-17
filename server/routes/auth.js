@@ -32,6 +32,8 @@ router.post('/register', async (req, res, next) => {
   const password = String(req.body.password || '')
   const confirmPassword = String(req.body.confirmPassword || '')
   const avatar = req.body.avatar || null
+  const themeSide = req.body.themeSide === 'red' ? 'red' : 'blue'
+  const primaryColor = themeSide === 'red' ? '#ff315b' : '#00d9ff'
   if (fullName.length < 2 || fullName.length > 80) return res.status(400).json({ message: 'Full name must be between 2 and 80 characters.' })
   if (!dateOfBirth) return res.status(400).json({ message: 'Date of birth is required.' })
   if (!username && !email && !mobile) return res.status(400).json({ message: 'Add at least one: username, email, or mobile number.' })
@@ -59,7 +61,7 @@ router.post('/register', async (req, res, next) => {
     await client.query('INSERT INTO player_profiles (user_id, full_name, display_name, avatar_url, date_of_birth) VALUES ($1, $2, $3, $4, $5)', [user.id, fullName, username || fullName.slice(0, 40), avatar, dateOfBirth])
     await client.query('INSERT INTO user_settings (user_id) VALUES ($1)', [user.id])
     await client.query('COMMIT')
-    const responseUser = { ...user, full_name: fullName, avatar_url: avatar, date_of_birth: dateOfBirth }
+    const responseUser = { ...user, full_name: fullName, avatar_url: avatar, date_of_birth: dateOfBirth, primary_color: primaryColor }
     res.status(201).json({ user: responseUser, token: createToken(responseUser) })
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {})

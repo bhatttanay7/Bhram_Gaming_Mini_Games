@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import './social.css'
 
 async function socialRequest(path, options = {}) {
@@ -28,6 +29,7 @@ export function FriendsPage({ user, games, confirmAction }) {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
   const refresh = useCallback(async () => {
     const [friendData, challengeData, profileData] = await Promise.all([
@@ -46,6 +48,8 @@ export function FriendsPage({ user, games, confirmAction }) {
     const timer = setInterval(() => refresh().catch(() => {}), 10000)
     return () => clearInterval(timer)
   }, [user, refresh])
+
+  useEffect(() => { const friendId=searchParams.get('withUser'); if(!friendId)return; const friend=friends.find(item=>String(item.id)===friendId); if(friend)setSelectedFriend(friend) }, [friends,searchParams])
 
   useEffect(() => {
     if (!user) { setResults([]); return }

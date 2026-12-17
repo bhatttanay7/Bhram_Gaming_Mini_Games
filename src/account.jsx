@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import './account.css'
 import './password-field.css'
@@ -36,7 +36,7 @@ async function accountRequest(path, options = {}) {
 
 export function AuthPage({ mode, onAuth, notify }) {
   const register = mode === 'register'
-  const [form, setForm] = useState({ fullName: '', username: '', email: '', mobile: '', dateOfBirth: '', password: '', confirmPassword: '', avatar: '' })
+  const [form, setForm] = useState({ fullName: '', username: '', email: '', mobile: '', dateOfBirth: '', password: '', confirmPassword: '', avatar: '', themeSide: 'blue' })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
@@ -57,7 +57,7 @@ export function AuthPage({ mode, onAuth, notify }) {
       const response = await fetch(`/api/auth/${register ? 'register' : 'login'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.message || 'That request could not be completed.')
-      onAuth(data); notify(register ? 'Your account is ready.' : `Welcome back${data.user.full_name ? `, ${data.user.full_name}` : ''}!`); navigate('/games')
+      onAuth(data); notify(register ? 'Your account is ready.' : `Welcome back${data.user.full_name ? `, ${data.user.full_name}` : ''}!`); navigate('/')
     } catch (reason) { setError(reason.message === 'Failed to fetch' ? 'Can’t reach the server. Check your connection and try again.' : reason.message) }
     finally { setLoading(false) }
   }
@@ -66,6 +66,7 @@ export function AuthPage({ mode, onAuth, notify }) {
       {register ? <>
         <label>Profile picture <span className="optional-label">Optional</span><input type="file" accept="image/png,image/jpeg,image/webp" onChange={picture}/></label>
         {form.avatar && <img className="account-avatar-preview" src={form.avatar} alt="Profile picture preview"/>}
+        <fieldset className="register-side-choice"><legend>Choose your player side and primary color</legend><label className={form.themeSide==='blue'?'side-choice-active':''}><input type="radio" name="themeSide" value="blue" checked={form.themeSide==='blue'} onChange={update}/><span className="side-choice-swatch side-choice-blue"/><span><b>Blue side</b><small>Electric blue theme</small></span></label><label className={form.themeSide==='red'?'side-choice-active':''}><input type="radio" name="themeSide" value="red" checked={form.themeSide==='red'} onChange={update}/><span className="side-choice-swatch side-choice-red"/><span><b>Red side</b><small>Neon red theme</small></span></label></fieldset>
         <label>Full name<input autoComplete="name" name="fullName" value={form.fullName} onChange={update} placeholder="Your full name" minLength="2" maxLength="80" required/></label>
         <label>Username <span className="optional-label">Optional</span><input autoComplete="username" name="username" value={form.username} onChange={update} placeholder="Choose a username" minLength="3" maxLength="24"/></label>
         <label>Email <span className="optional-label">Optional</span><input autoComplete="email" name="email" type="email" value={form.email} onChange={update} placeholder="you@example.com"/></label>
