@@ -33,6 +33,18 @@
 /* Keep the bell visible even when global SVG or button rules are loaded later. */
 .topbar { scrollbar-width: none; -ms-overflow-style: none; }
 .topbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+@media (min-width: 701px) {
+  .topbar .theme-popover {
+    position: fixed;
+    top: auto;
+    right: auto;
+    bottom: 150px;
+    left: 12px;
+    width: min(265px,calc(var(--shell-width) - 24px));
+    max-width: calc(100vw - 24px);
+    z-index: 100;
+  }
+}
 .nav-actions .notification-wrap { display: flex; width: 100%; justify-content: flex-start; }
 .nav-actions .notification-trigger { display: grid; flex: 0 0 42px; place-items: center; width: 42px; min-width: 42px; height: 42px; padding: 0; color: var(--accent); }
 .nav-actions .notification-trigger svg { display: block; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; visibility: visible; opacity: 1; }
