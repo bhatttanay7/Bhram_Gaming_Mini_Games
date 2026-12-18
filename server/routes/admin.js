@@ -54,6 +54,7 @@ router.patch('/suggestions/:id',async(req,res,next)=>{
   if(!allowed.includes(status))return res.status(400).json({message:'Choose a valid suggestion status.'})
   if(status==='converted'&&!gameSlug)return res.status(400).json({message:'Enter the game slug that was created.'})
   try{
+    await ensureSuggestionSchema()
     const {rows}=await pool.query(`UPDATE game_suggestions SET status=$2,admin_notes=$3,created_game_slug=$4,updated_at=NOW()
       WHERE id=$1 RETURNING id,user_id,title,status,created_game_slug`,[req.params.id,status,notes,gameSlug])
     if(!rows[0])return res.status(404).json({message:'Suggestion not found.'})
@@ -64,7 +65,11 @@ router.patch('/suggestions/:id',async(req,res,next)=>{
       const {rows:game}=await pool.query('SELECT title FROM games WHERE slug=$1',[gameSlug])
       title='Your idea became a game';body=`Your idea has been converted into ${game[0]?.title||gameSlug}. Thanks for helping shape the arcade!`
     }
-    if(body)await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload) VALUES($1,'suggestion_status',$2,$3,jsonb_build_object('suggestionId',$4))`,[rows[0].user_id,title,body,rows[0].id])
+    if(body){
+      try{
+        await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload) VALUES($1,'suggestion_status',$2,$3,jsonb_build_object('suggestionId',$4))`,[rows[0].user_id,title,body,rows[0].id])
+      }catch(error){console.error('Could not create a suggestion status notification:',error)}
+    }
     res.json({suggestion:rows[0]})
   }catch(error){next(error)}
 })
