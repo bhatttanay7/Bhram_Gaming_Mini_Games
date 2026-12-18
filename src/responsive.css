@@ -96,8 +96,8 @@
 .website-review-form > *,
 .notification-card-copy { min-width: 0; }
 
-/* Light mode keeps a white canvas while giving each content panel the soft
-   accent wash and surface gradient used by the Home hero. */
+/* Light mode keeps a white canvas while using the Home hero's dark arena
+   gradient for the section and panel surfaces. */
 html[data-theme="light"] {
   --ui-canvas: #fff;
 }
@@ -117,10 +117,38 @@ html[data-theme="light"] :is(
   .notifications-list,
   .notifications-detail,
   .notification-card,
+  .notification-feed-empty,
   .admin-kanban-column,
   .admin-card,
+  .admin-empty,
+  .website-review-empty,
   .panel-card
 ) {
-  background: radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 42%),
-    linear-gradient(125deg,var(--ui-surface),var(--ui-surface-muted)) !important;
+  --ui-canvas: #171a20;
+  --ui-surface: #1a1d23;
+  --ui-surface-raised: #22262e;
+  --ui-surface-muted: #292e37;
+  --ui-border: #414650;
+  --ui-text: #f4f5f6;
+  --ui-muted: #b4bac4;
+  --paper: #1a1d23;
+  --ink: #f4f5f6;
+  --line: #414650;
+  --muted: #b4bac4;
+  color: var(--ui-text) !important;
+  background: radial-gradient(ellipse at 80% 15%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 42%),
+    linear-gradient(125deg,#171a20,#292e37) !important;
 }
+html[data-theme="light"] :is(
+  .page-intro,.admin-heading,.me-heading,.website-reviews-page > header,
+  .notifications-heading,.games-list,.home-section,.social-privacy,
+  .social-section,.me-card,.website-review-form,.website-review-list,
+  .notifications-list,.notifications-detail,.notification-card,
+  .notification-feed-empty,.admin-kanban-column,.admin-card,.panel-card
+) :is(input:not([type="file"]),textarea,select) {
+  border-color: #414650;
+  background: #11151b;
+  color: #f4f5f6;
+}
+html[data-theme="light"] :is(input,textarea,select)::placeholder { color: #aeb4be; }
+html[data-theme="light"] ::selection { background: #d91e27; color: #fff; }
