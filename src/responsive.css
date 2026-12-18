@@ -75,3 +75,23 @@
 #root > main.games-page { width: auto; max-width: none; }
 .games-page > .page-intro { width: 100%; max-width: none; margin: 0 0 22px; }
 .games-page > .games-list { width: 100%; max-width: none; margin: 0; }
+
+/* Keep the social intro inset and the narrower account/feed pages inside the
+   same available content area as Home, Games, and Admin. */
+.social-page > .page-intro { padding-inline: clamp(22px,3.5vw,38px); }
+#root > main.me-page,
+#root > main.website-reviews-page,
+#root > main.notifications-page {
+  width: auto;
+  min-width: 0;
+  max-width: 1100px;
+  margin-inline: auto;
+}
+.me-page > *,
+.website-reviews-page > *,
+.notifications-page > *,
+.website-reviews-layout > *,
+.notifications-layout > * { min-width: 0; max-width: 100%; }
+.me-edit-form > *,
+.website-review-form > *,
+.notification-card-copy { min-width: 0; }
