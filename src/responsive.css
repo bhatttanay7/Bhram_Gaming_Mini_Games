@@ -1,0 +1,36 @@
+/* Reflow every page before the persistent sidebar and browser zoom make content tight. */
+@media (max-width: 1100px) and (min-width: 701px) {
+  :root { --shell-width: 196px; }
+  .home-game-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .game-grid,.games-list .game-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .website-reviews-layout,.social-columns,.me-edit-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-kanban { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
+  .admin-kanban-column { min-width: 0; }
+  .admin-kanban-stack { min-height: 100px; }
+  .page-intro h1,.notifications-heading h1,.admin-heading h1,.me-heading h1,.website-reviews-page>header h1 { font-size: clamp(36px,5vw,58px); }
+}
+
+@media (max-width: 800px) and (min-width: 701px) {
+  .auth-page { grid-template-columns: minmax(0,.8fr) minmax(0,1fr); }
+  .auth-art { min-width: 0; }
+  .auth-form-side { min-width: 0; padding: 24px; }
+}
+
+@media (max-width: 700px) {
+  #root,#root > main,.subpage,.game-room,.games-list,.admin-page,.me-page,
+  .website-reviews-page,.notifications-page,.social-page { min-width: 0; max-width: 100%; }
+  .home-game-grid,.home-friend-grid,.home-reviews-grid,.game-grid,.games-list .game-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .website-reviews-layout,.social-columns,.me-edit-form { grid-template-columns: minmax(0, 1fr); }
+  .admin-kanban { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .admin-kanban-column { min-width: 0; min-height: 0; }
+  .admin-kanban-stack { min-height: 42px; }
+  .admin-page,.me-page,.website-reviews-page,.notifications-page,.social-page { padding-inline: 0; }
+  .section-heading,.home-section-head { flex-wrap: wrap; }
+  .social-page .page-intro,.page-intro,.admin-heading,.me-heading { min-width: 0; }
+  .notification-wrap { width: 100%; justify-content: flex-start; }
+}
+
+/* Keep the bell visible even when global SVG or button rules are loaded later. */
+.nav-actions .notification-wrap { display: flex; width: 100%; justify-content: flex-start; }
+.nav-actions .notification-trigger { display: grid; flex: 0 0 42px; place-items: center; width: 42px; min-width: 42px; height: 42px; padding: 0; color: var(--accent); }
+.nav-actions .notification-trigger svg { display: block; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; visibility: visible; opacity: 1; }
