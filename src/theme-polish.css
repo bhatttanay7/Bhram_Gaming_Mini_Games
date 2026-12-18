@@ -132,3 +132,11 @@ html[data-theme="light"] .racing-control-deck { transition: border-color .2s, bo
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+.home-primary-button,
+.notification-action-primary,
+.admin-actions button:not(.quiet):not(.danger),
+.mode-picker button.mode-selected,
+.game-mode-cards .mode-computer.selected {
+  color: var(--accent-ink, #101010);
+}

@@ -29,7 +29,7 @@ router.get('/notifications', async (req, res, next) => {
     const { rows } = await pool.query(`
       SELECT id::text, kind, title, body, created_at, payload, read_at, FALSE AS message_alert FROM notifications
         WHERE user_id=$1 AND ($2::boolean OR read_at IS NULL)
-          AND NOT(kind='game_arrival' AND read_at IS NOT NULL)
+          AND NOT(kind='game_arrival' AND payload->>'dismissed'='true')
       UNION ALL
       SELECT ('message:' || m.id)::text, 'message', 'New message',
         COALESCE(p.full_name,u.username,'Friend') || ': ' || LEFT(m.body,120), m.created_at,
@@ -50,14 +50,25 @@ router.get('/notifications', async (req, res, next) => {
 
 router.post('/notifications/read', async (req,res,next)=>{
   const ids=Array.isArray(req.body.ids)?req.body.ids.map(String).slice(0,40):[]
+  const read=req.body.read!==false
   try{
-    for(const id of ids){
-      if(id.startsWith('message:')&&isDatabaseId(id.slice(8))) await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE id=$1::bigint AND recipient_id=$2',[id.slice(8),req.user.id])
-      else if(id.startsWith('game:')) await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
-        VALUES($1,'game_arrival','New game arrival','',jsonb_build_object('slug',$2),NOW()) ON CONFLICT DO NOTHING`,[req.user.id,id.slice(5)])
-      else if(isDatabaseId(id)) await pool.query('UPDATE notifications SET read_at=NOW() WHERE id=$1::bigint AND user_id=$2',[id,req.user.id])
+    if(req.body.all===true && read){
+      await pool.query('UPDATE notifications SET read_at=NOW() WHERE user_id=$1 AND read_at IS NULL',[req.user.id])
+      await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE recipient_id=$1 AND read_at IS NULL',[req.user.id])
+      await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
+        SELECT $1,'game_arrival','New game arrival','',jsonb_build_object('slug',g.slug),NOW() FROM games g
+        WHERE g.is_published=TRUE AND g.created_at>NOW()-INTERVAL '14 days' AND NOT EXISTS
+          (SELECT 1 FROM notifications n WHERE n.user_id=$1 AND n.kind='game_arrival' AND n.payload->>'slug'=g.slug AND n.read_at IS NOT NULL)`,[req.user.id])
+      return res.json({read:true})
     }
-    res.json({read:true})
+    for(const id of ids){
+      if(id.startsWith('message:')&&isDatabaseId(id.slice(8))) await pool.query('UPDATE chat_messages SET read_at=$1 WHERE id=$2::bigint AND recipient_id=$3',[read?new Date():null,id.slice(8),req.user.id])
+      else if(id.startsWith('game:')){
+        if(read) await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at) VALUES($1,'game_arrival','New game arrival','',jsonb_build_object('slug',$2),NOW())`,[req.user.id,id.slice(5)])
+        else await pool.query(`DELETE FROM notifications WHERE user_id=$1 AND kind='game_arrival' AND payload->>'slug'=$2 AND read_at IS NOT NULL`,[req.user.id,id.slice(5)])
+      } else if(isDatabaseId(id)) await pool.query('UPDATE notifications SET read_at=$1 WHERE id=$2::bigint AND user_id=$3',[read?new Date():null,id,req.user.id])
+    }
+    res.json({read})
   }catch(error){next(error)}
 })
 
@@ -65,8 +76,12 @@ router.delete('/notifications/:id',async(req,res,next)=>{
   const id=String(req.params.id)
   try{
     if(id.startsWith('message:')) await pool.query('UPDATE chat_messages SET read_at=NOW() WHERE id=$1 AND recipient_id=$2',[id.slice(8),req.user.id])
-    else if(id.startsWith('game:')) await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
-      VALUES($1,'game_arrival','New game arrival','',jsonb_build_object('slug',$2),NOW()) ON CONFLICT DO NOTHING`,[req.user.id,id.slice(5)])
+    else if(id.startsWith('game:')) {
+      const {rowCount}=await pool.query(`UPDATE notifications SET payload=payload||'{"dismissed":true}'::jsonb,read_at=NOW()
+        WHERE user_id=$1 AND kind='game_arrival' AND payload->>'slug'=$2`,[req.user.id,id.slice(5)])
+      if(!rowCount)await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
+        VALUES($1,'game_arrival','New game arrival','',jsonb_build_object('slug',$2,'dismissed',true),NOW())`,[req.user.id,id.slice(5)])
+    }
     else if(/^\d+$/.test(id)) await pool.query('DELETE FROM notifications WHERE id=$1 AND user_id=$2',[id,req.user.id])
     else return res.status(400).json({message:'Invalid notification.'})
     res.json({deleted:true})
@@ -75,8 +90,10 @@ router.delete('/notifications/:id',async(req,res,next)=>{
 
 router.delete('/notifications',async(req,res,next)=>{
   try{
+    await pool.query(`UPDATE notifications SET payload=payload||'{"dismissed":true}'::jsonb
+      WHERE user_id=$1 AND kind='game_arrival' AND read_at IS NOT NULL`,[req.user.id])
     await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload,read_at)
-      SELECT $1,'game_arrival','New game arrival','',jsonb_build_object('slug',g.slug),NOW()
+      SELECT $1,'game_arrival','New game arrival','',jsonb_build_object('slug',g.slug,'dismissed',true),NOW()
       FROM games g WHERE g.is_published=TRUE AND g.created_at>NOW()-INTERVAL '14 days'
         AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.user_id=$1 AND n.kind='game_arrival' AND n.payload->>'slug'=g.slug AND n.read_at IS NOT NULL)`,[req.user.id])
     await pool.query(`DELETE FROM notifications WHERE user_id=$1
@@ -101,8 +118,9 @@ router.post('/suggestions',async(req,res,next)=>{
   const description=String(req.body.description||'').trim().slice(0,3000)
   if(title.length<3||description.length<20)return res.status(400).json({message:'Give your game a title and describe how it should play (at least 20 characters).'})
   try{
+    const {rows:proposerRows}=await pool.query("SELECT COALESCE(p.full_name,u.username,'A player') AS full_name,u.email,u.mobile FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$1",[req.user.id])
+    if(!proposerRows[0]?.email||!proposerRows[0]?.mobile)return res.status(400).json({message:'Add both an email address and mobile number to your account before sending a suggestion.'})
     const {rows}=await pool.query('INSERT INTO game_suggestions(user_id,title,description) VALUES($1,$2,$3) RETURNING id',[req.user.id,title,description])
-    const {rows:proposerRows}=await pool.query(`SELECT COALESCE(p.full_name,u.username,'A player') AS full_name,u.email,u.mobile FROM users u LEFT JOIN player_profiles p ON p.user_id=u.id WHERE u.id=$1`,[req.user.id])
     await pool.query(`INSERT INTO notifications(user_id,kind,title,body,payload)
       SELECT id,'game_suggestion','New game suggestion',$1,jsonb_build_object('suggestionId',$2) FROM users WHERE is_admin=TRUE`,
       [`${proposerRows[0].full_name} <${proposerRows[0].email||proposerRows[0].mobile||'no contact provided'}> suggested “${title}”.\n\n${description}`,rows[0].id])
@@ -173,6 +191,16 @@ router.put('/profile/visibility', async (req, res, next) => {
     res.json({ showProfile: visibility === 'public' })
   } catch (error) { await client.query('ROLLBACK').catch(() => {}); next(error) }
   finally { client.release() }
+})
+
+router.put('/profile/contact',async(req,res,next)=>{
+  const email=String(req.body.email||'').trim().toLowerCase()||null
+  const mobile=String(req.body.mobile||'').replace(/[\s()-]/g,'').trim()||null
+  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({message:'Enter a valid email address.'})
+  if(mobile&&!/^\+?[0-9]{7,15}$/.test(mobile))return res.status(400).json({message:'Enter a valid mobile number with 7–15 digits.'})
+  if(!email||!mobile)return res.status(400).json({message:'Both email and mobile number are required.'})
+  try{const {rows}=await pool.query('UPDATE users SET email=$1,mobile=$2,updated_at=NOW() WHERE id=$3 RETURNING email,mobile',[email,mobile,req.user.id]);res.json({contact:rows[0]})}
+  catch(error){if(error.code==='23505')return res.status(409).json({message:'That email or mobile number is already connected to another account.'});next(error)}
 })
 
 router.get('/users/search', async (req, res, next) => {

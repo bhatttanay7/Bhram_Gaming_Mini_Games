@@ -169,6 +169,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   status VARCHAR(12) NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'reviewing', 'resolved', 'closed')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE feedback ADD COLUMN IF NOT EXISTS admin_read BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS feedback_status_created_idx ON feedback (status, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS game_suggestions (
@@ -182,6 +183,7 @@ CREATE TABLE IF NOT EXISTS game_suggestions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE game_suggestions ADD COLUMN IF NOT EXISTS admin_read BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS game_suggestions_admin_idx ON game_suggestions(status,created_at DESC);
 CREATE INDEX IF NOT EXISTS game_suggestions_user_idx ON game_suggestions(user_id,created_at DESC);
 
