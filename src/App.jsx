@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import confetti from 'canvas-confetti'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { GameRoom } from './games.jsx'
 import { FriendsPage } from './social.jsx'
@@ -98,10 +99,18 @@ function App() {
   useEffect(() => {
     const onToast = (event) => setToast(event.detail?.message || '')
     const onSwal = (event) => setSwal(event.detail || null)
+    const onGameWin = () => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      const burst = (origin, angle) => confetti({ particleCount: 42, spread: 72, startVelocity: 36, gravity: 0.9, ticks: 115, scalar: 0.85, angle, origin, colors: [accent, '#ff3b30', '#ffd166', '#ffffff'], zIndex: 130001, disableForReducedMotion: true })
+      burst({ x: 0.08, y: 0.72 }, 62)
+      burst({ x: 0.92, y: 0.72 }, 118)
+      window.setTimeout(() => { burst({ x: 0.18, y: 0.82 }, 72); burst({ x: 0.82, y: 0.82 }, 108) }, 180)
+    }
     window.addEventListener('bhram:game-toast', onToast)
     window.addEventListener('bhram:game-swal', onSwal)
-    return () => { window.removeEventListener('bhram:game-toast', onToast); window.removeEventListener('bhram:game-swal', onSwal) }
-  }, [])
+    window.addEventListener('bhram:game-win', onGameWin)
+    return () => { window.removeEventListener('bhram:game-toast', onToast); window.removeEventListener('bhram:game-swal', onSwal); window.removeEventListener('bhram:game-win', onGameWin) }
+  }, [accent])
   const onAuth = (data) => { localStorage.setItem('sq_token', data.token); localStorage.setItem('sq_user', JSON.stringify(data.user)); setUser(data.user); if(data.user?.primary_color){setAccent(data.user.primary_color);localStorage.setItem('bhram_accent',data.user.primary_color)} setAuthReady(true) }
   const updateUser = (next) => { localStorage.setItem('sq_user', JSON.stringify(next)); setUser(next) }
   const askConfirm = (options) => new Promise((resolve) => { confirmResolver.current = resolve; setConfirmState(options) })
@@ -128,7 +137,7 @@ function App() {
 }
 function Header({ user, logout, theme, accent, setAccent, onToggleTheme }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  return <header className="topbar"><div className="nav-wrap"><Brand /><button className="menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation">{menuOpen ? '×' : '☰'}</button><nav className={menuOpen ? 'nav-links open' : 'nav-links'}><NavLink to="/" onClick={() => setMenuOpen(false)}>Home</NavLink><NavLink to="/games" onClick={() => setMenuOpen(false)}>Games</NavLink><NavLink to="/friends" onClick={() => setMenuOpen(false)}>Friends</NavLink><NavLink to="/me" onClick={() => setMenuOpen(false)}>Me</NavLink>{user?.is_admin && <NavLink to="/admin" onClick={() => setMenuOpen(false)}>Admin</NavLink>}<NavLink to="/reviews" onClick={() => setMenuOpen(false)}>Reviews</NavLink><div className="nav-actions"><NotificationBell/><button className="theme-toggle" type="button" onClick={onToggleTheme} aria-pressed={theme === 'dark'} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}><span aria-hidden="true">{theme === 'dark' ? '☾' : '◐'}</span><span>{theme === 'dark' ? 'Light' : 'Dark'}</span></button><ThemeSection accent={accent} setAccent={setAccent} /><InstallAppButton />{user ? <><span className="nav-player"><span className="online-dot" /> Hey, {user.full_name || user.username || 'Player'}</span><button className="text-button" onClick={logout}>Log out</button></> : <><Link className="text-button" to="/login" onClick={() => setMenuOpen(false)}>Log in</Link><Link className="button button-dark button-small" to="/register" onClick={() => setMenuOpen(false)}>Join <span>↗</span></Link></>}</div></nav></div></header>
+  return <header className="topbar"><div className="nav-wrap"><Brand /><button className="menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation">{menuOpen ? '×' : '☰'}</button><nav className={menuOpen ? 'nav-links open' : 'nav-links'}><NavLink to="/" onClick={() => setMenuOpen(false)}>Home</NavLink><NavLink to="/games" onClick={() => setMenuOpen(false)}>Games</NavLink><NavLink to="/friends" onClick={() => setMenuOpen(false)}>Friends</NavLink><NavLink to="/me" onClick={() => setMenuOpen(false)}>Me</NavLink>{user?.is_admin && <NavLink to="/admin" onClick={() => setMenuOpen(false)}>Admin</NavLink>}<NavLink to="/reviews" onClick={() => setMenuOpen(false)}>Reviews</NavLink><div className="nav-actions"><NotificationBell/><button className="theme-toggle" type="button" onClick={onToggleTheme} aria-pressed={theme === 'dark'} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}><span aria-hidden="true">{theme === 'dark' ? '☾' : '◐'}</span><span>{theme === 'dark' ? 'Light' : 'Dark'}</span></button><ThemeSection accent={accent} setAccent={setAccent} /><InstallAppButton />{user ? <><span className="nav-player"><span className="online-dot" /> Hey, {user.full_name || user.username || 'Player'}</span><button className="text-button logout-button" onClick={logout}>Log out</button></> : <><Link className="text-button" to="/login" onClick={() => setMenuOpen(false)}>Log in</Link><Link className="button button-dark button-small" to="/register" onClick={() => setMenuOpen(false)}>Join <span>↗</span></Link></>}</div></nav></div></header>
 }
 
 function NotificationBell(){
