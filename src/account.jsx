@@ -89,6 +89,10 @@ export function MePage({ user: initialUser, onUserUpdate, confirmAction, notify 
   const [user, setUser] = useState(initialUser || {})
   const [username, setUsername] = useState(initialUser?.username || '')
   const [avatar, setAvatar] = useState(initialUser?.avatar_url || '')
+  const [fullName, setFullName] = useState(initialUser?.full_name || '')
+  const [email, setEmail] = useState(initialUser?.email || '')
+  const [mobile, setMobile] = useState(initialUser?.mobile || '')
+  const [dateOfBirth, setDateOfBirth] = useState(initialUser?.date_of_birth?.slice(0, 10) || '')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -97,7 +101,7 @@ export function MePage({ user: initialUser, onUserUpdate, confirmAction, notify 
   const [savingProfile, setSavingProfile] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
   useEffect(() => {
-    accountRequest('/me').then(({ user: fresh }) => { setUser(fresh); setUsername(fresh.username || ''); setAvatar(fresh.avatar_url || ''); onUserUpdate(fresh) }).catch((reason) => setError(reason.message))
+    accountRequest('/me').then(({ user: fresh }) => { setUser(fresh); setUsername(fresh.username || ''); setAvatar(fresh.avatar_url || ''); setFullName(fresh.full_name || ''); setEmail(fresh.email || ''); setMobile(fresh.mobile || ''); setDateOfBirth(fresh.date_of_birth?.slice(0, 10) || ''); onUserUpdate(fresh) }).catch((reason) => setError(reason.message))
   }, [])
   const choosePicture = async (event) => {
     const file = event.target.files?.[0]
@@ -106,10 +110,15 @@ export function MePage({ user: initialUser, onUserUpdate, confirmAction, notify 
     catch (reason) { setError(reason.message); event.target.value = '' }
   }
   const saveProfile = async (event) => {
-    event.preventDefault(); setSavingProfile(true); setError(''); setNotice('')
+    event.preventDefault(); setError(''); setNotice('')
+    const changed = username.trim() !== (user.username || '') || avatar !== (user.avatar_url || '') ||
+      (!user.full_name && !!fullName.trim()) || (!user.email && !!email.trim()) ||
+      (!user.mobile && !!mobile.trim()) || (!user.date_of_birth && !!dateOfBirth)
+    if (!changed) { setError('You have not made any changes yet.'); return }
+    setSavingProfile(true)
     try {
-      const { user: saved } = await accountRequest('/me', { method: 'PUT', body: JSON.stringify({ username, avatar }) })
-      setUser(saved); setUsername(saved.username || ''); setAvatar(saved.avatar_url || ''); onUserUpdate(saved); notify('Profile updated.'); setNotice('Your profile has been saved.')
+      const { user: saved } = await accountRequest('/me', { method: 'PUT', body: JSON.stringify({ username, avatar, fullName, email, mobile, dateOfBirth }) })
+      setUser(saved); setUsername(saved.username || ''); setAvatar(saved.avatar_url || ''); setFullName(saved.full_name || ''); setEmail(saved.email || ''); setMobile(saved.mobile || ''); setDateOfBirth(saved.date_of_birth?.slice(0, 10) || ''); onUserUpdate(saved); notify('Profile updated.'); setNotice('Your profile has been saved.')
     } catch (reason) { setError(reason.message) }
     finally { setSavingProfile(false) }
   }
@@ -128,7 +137,15 @@ export function MePage({ user: initialUser, onUserUpdate, confirmAction, notify 
   const detail = (label, value) => <div className="me-detail"><small>{label}</small><b>{value || 'Not provided'}</b></div>
   return <main className="me-page"><section className="me-heading"><span className="eyebrow dark-eyebrow">YOUR PLAYER CARD</span><h1>Me <span className="serif-italic">tab.</span></h1><p>Keep your account details up to date.</p></section>{(error||notice)&&<p className={`account-message ${error?'account-error':''}`} role={error?'alert':'status'}>{error||notice}</p>}
     <section className="me-card panel-card"><header className="me-card-header"><div className="me-avatar">{avatar?<img src={avatar} alt="Your profile"/>:<span>{(user.full_name||user.username||'P').slice(0,1).toUpperCase()}</span>}</div><div><span className="eyebrow dark-eyebrow">PLAYER PROFILE</span><h2>{user.full_name || user.username || 'Player'}</h2></div></header>
-      <form className="account-form me-edit-form" onSubmit={saveProfile}><label>Profile picture<input type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePicture}/></label><label>Username<input autoComplete="username" value={username} onChange={(event)=>setUsername(event.target.value)} minLength="3" maxLength="24" placeholder="Optional username"/></label><button className="game-action" disabled={savingProfile}>{savingProfile?'Saving…':'Save profile'}</button></form>
+      <form className="account-form me-edit-form" onSubmit={saveProfile}>
+        <label>Profile picture<input type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePicture}/></label>
+        <label>Username<input autoComplete="username" value={username} onChange={event=>{setUsername(event.target.value);setError('')}} minLength="3" maxLength="24" placeholder="Optional username"/></label>
+        {!user.full_name&&<label>Full name<input autoComplete="name" value={fullName} onChange={event=>{setFullName(event.target.value);setError('')}} minLength="2" maxLength="80" placeholder="Your full name"/></label>}
+        {!user.email&&<label>Email<input autoComplete="email" type="email" value={email} onChange={event=>{setEmail(event.target.value);setError('')}} placeholder="you@example.com"/></label>}
+        {!user.mobile&&<label>Mobile number<input autoComplete="tel" type="tel" value={mobile} onChange={event=>{setMobile(event.target.value);setError('')}} placeholder="+1 555 012 3456"/></label>}
+        {!user.date_of_birth&&<label>Date of birth<input autoComplete="bday" type="date" value={dateOfBirth} max={new Date().toISOString().slice(0,10)} onChange={event=>{setDateOfBirth(event.target.value);setError('')}}/></label>}
+        <button className="game-action" disabled={savingProfile}>{savingProfile?'Saving...':'Save profile'}</button>
+      </form>
       <div className="me-details">{detail('Full name',user.full_name)}{detail('Username',user.username)}{detail('Email',user.email)}{detail('Mobile number',user.mobile)}{detail('Date of birth',user.date_of_birth?.slice(0,10))}</div>
     </section>
     <section className="me-card panel-card"><div className="me-card-title"><span className="eyebrow dark-eyebrow">ACCOUNT SECURITY</span><h2>Change password</h2></div><form className="account-form me-password-form" onSubmit={changePassword}><label>Current password<PasswordField autoComplete="current-password" value={currentPassword} onChange={(event)=>setCurrentPassword(event.target.value)} required/></label><label>New password<PasswordField autoComplete="new-password" value={newPassword} onChange={(event)=>setNewPassword(event.target.value)} minLength="8" maxLength="128" required/></label><label>Confirm new password<PasswordField autoComplete="new-password" value={confirmPassword} onChange={(event)=>setConfirmPassword(event.target.value)} minLength="8" maxLength="128" required/></label><button className="game-action" disabled={savingPassword}>{savingPassword?'Changing…':'Change password'}</button></form></section>
