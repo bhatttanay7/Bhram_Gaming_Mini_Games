@@ -140,10 +140,32 @@ html[data-theme="light"] :is(
     linear-gradient(125deg,#171a20,#292e37) !important;
 }
 html[data-theme="light"] :is(
+  .topbar,
+  .footer,
+  .home-suggestion .idea-panel,
+  .suggestion-box .idea-panel
+) {
+  --ui-canvas: #171a20;
+  --ui-surface: #1a1d23;
+  --ui-surface-raised: #22262e;
+  --ui-surface-muted: #292e37;
+  --ui-border: #414650;
+  --ui-text: #f4f5f6;
+  --ui-muted: #b4bac4;
+  --paper: #1a1d23;
+  --ink: #f4f5f6;
+  --line: #414650;
+  --muted: #b4bac4;
+  color: var(--ui-text);
+  background: radial-gradient(ellipse at 80% 15%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 42%),
+    linear-gradient(125deg,#171a20,#292e37) !important;
+  border-color: #414650;
+}
+html[data-theme="light"] :is(
   .page-intro,.admin-heading,.me-heading,.website-reviews-page > header,
   .notifications-heading,.games-list,.home-section,.social-privacy,
   .social-section,.me-card,.website-review-form,.website-review-list,
-  .notifications-list,.notifications-detail,.notification-card,
+  .notifications-list,.notifications-detail,.notification-card,.idea-panel,
   .notification-feed-empty,.admin-kanban-column,.admin-card,.panel-card
 ) :is(input:not([type="file"]),textarea,select) {
   border-color: #414650;
