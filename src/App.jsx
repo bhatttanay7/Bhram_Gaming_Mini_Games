@@ -152,7 +152,7 @@ function NotificationBell({onNavigate}){
 function ThemeSection({ accent, setAccent }) {
   const [open, setOpen] = useState(false)
   return <div className="theme-section">
-    <button className="theme-section-trigger" type="button" aria-expanded={open} aria-controls="theme-options" onClick={() => setOpen((value) => !value)}><span className="theme-current-dot" style={{ backgroundColor: accent }} />Theme<span className="theme-chevron">{open ? '⌃' : '⌄'}</span></button>
+    <button className="theme-section-trigger" type="button" aria-expanded={open} aria-controls="theme-options" onClick={() => setOpen((value) => !value)}><span className="theme-current-dot" style={{ backgroundColor: accent }} />Theme</button>
     {open && <div className="theme-popover" id="theme-options" role="group" aria-label="Choose primary theme color"><b>Theme color</b><span>Choose any color for your game accent.</span><label className="custom-color-control"><input type="color" value={accent} onChange={(event) => setAccent(event.target.value)} aria-label="Choose a custom primary color"/><span className="custom-color-value">{accent.toUpperCase()}</span><span className="custom-color-hint">Open color picker</span></label></div>}
   </div>
 }

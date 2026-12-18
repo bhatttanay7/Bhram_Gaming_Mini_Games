@@ -48,6 +48,12 @@
 .nav-actions .notification-wrap { display: flex; width: 100%; justify-content: flex-start; }
 .nav-actions .notification-trigger { display: grid; flex: 0 0 42px; place-items: center; width: 42px; min-width: 42px; height: 42px; padding: 0; color: var(--accent); }
 .nav-actions .notification-trigger svg { display: block; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; visibility: visible; opacity: 1; }
+.nav-actions .theme-section-trigger:hover,
+.nav-actions .theme-section-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb,var(--accent) 12%,var(--ui-surface-raised));
+  box-shadow: 0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent);
+}
 
 /* The admin page sits beside the fixed sidebar, so its width must use the remaining space. */
 #root > main.admin-page { width: auto; min-width: 0; max-width: 1500px; }
