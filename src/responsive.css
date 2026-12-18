@@ -70,3 +70,8 @@
     border-radius: 18px;
   }
 }
+
+/* Keep the Games header and catalog on the same sidebar-aware content gutter. */
+#root > main.games-page { width: auto; max-width: none; }
+.games-page > .page-intro { width: 100%; max-width: none; margin: 0 0 22px; }
+.games-page > .games-list { width: 100%; max-width: none; margin: 0; }
