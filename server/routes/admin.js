@@ -3,6 +3,18 @@ import pool from '../db/pool.js'
 import { requireAuth } from '../middleware/auth.js'
 
 const router=Router()
+let suggestionSchemaReady
+function ensureSuggestionSchema(){
+  if(!suggestionSchemaReady){
+    suggestionSchemaReady=pool.query(`ALTER TABLE game_suggestions
+      ADD COLUMN IF NOT EXISTS admin_read BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS admin_notes TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS created_game_slug VARCHAR(50),
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`)
+      .catch(error=>{suggestionSchemaReady=null;throw error})
+  }
+  return suggestionSchemaReady
+}
 router.use(requireAuth)
 router.use(async(req,res,next)=>{
   try{
@@ -15,6 +27,7 @@ router.use(async(req,res,next)=>{
 router.get('/suggestions',async(req,res,next)=>{
   const status=String(req.query.status||'all')
   try{
+    await ensureSuggestionSchema()
     const {rows}=await pool.query(`SELECT s.id,s.title,s.description,s.status,s.admin_notes,s.created_game_slug,s.created_at,s.updated_at,s.admin_read,
       u.id AS user_id,u.email,u.mobile,COALESCE(p.full_name,u.username,'Player') AS author
       FROM game_suggestions s JOIN users u ON u.id=s.user_id LEFT JOIN player_profiles p ON p.user_id=u.id

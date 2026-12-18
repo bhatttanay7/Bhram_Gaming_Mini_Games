@@ -1,0 +1,28 @@
+/* Keep emphasized copy in the same sans-serif style throughout the arcade. */
+em,
+.serif-italic,
+.underlined,
+.footer-note,
+.manifesto-content > p span,
+.auth-art h2 span,
+.home-section-head h2 em {
+  font-family: inherit !important;
+  font-style: normal !important;
+  font-weight: inherit !important;
+}
+
+.me-page .me-edit-form .game-action,
+.me-page .me-password-form .game-action {
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink, #101010) !important;
+  font: 700 12px var(--gaming-font, 'Space Grotesk', sans-serif);
+}
+
+.me-page .me-edit-form .game-action:disabled,
+.me-page .me-password-form .game-action:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
