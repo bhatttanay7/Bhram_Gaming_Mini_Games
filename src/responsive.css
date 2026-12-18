@@ -95,3 +95,32 @@
 .me-edit-form > *,
 .website-review-form > *,
 .notification-card-copy { min-width: 0; }
+
+/* Light mode keeps a white canvas while giving each content panel the soft
+   accent wash and surface gradient used by the Home hero. */
+html[data-theme="light"] {
+  --ui-canvas: #fff;
+}
+html[data-theme="light"] :is(
+  .page-intro,
+  .admin-heading,
+  .me-heading,
+  .website-reviews-page > header,
+  .notifications-heading,
+  .games-list,
+  .home-section,
+  .social-privacy,
+  .social-section,
+  .me-card,
+  .website-review-form,
+  .website-review-list,
+  .notifications-list,
+  .notifications-detail,
+  .notification-card,
+  .admin-kanban-column,
+  .admin-card,
+  .panel-card
+) {
+  background: radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 42%),
+    linear-gradient(125deg,var(--ui-surface),var(--ui-surface-muted)) !important;
+}
